@@ -1,36 +1,18 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Firmware API for mac80211 ST-Ericsson CW1200 drivers
+ * Firmware API of the SigmaStar SSW101B mac80211 driver
  *
- * Copyright (c) 2010, ST-Ericsson
- * Author: Dmitry Tarnyagin <dmitry.tarnyagin@lockless.no>
- *
- * Based on:
- * ST-Ericsson UMAC CW1200 driver which is
- * Copyright (c) 2010, ST-Ericsson
- * Author: Ajitpal Singh <ajitpal.singh@stericsson.com>
+ * Copyright (c) 2026 Angelo Compagnucci <angelo.compagnucci@gmail.com>
  */
 
-#ifndef FWIO_H_INCLUDED
-#define FWIO_H_INCLUDED
+#ifndef SSW101B_FWIO_H
+#define SSW101B_FWIO_H
 
-#define BOOTLOADER_CW1X60       "boot_cw1x60.bin"
-#define FIRMWARE_CW1X60		"wsm_cw1x60.bin"
-#define FIRMWARE_CUT22		"wsm_22.bin"
-#define FIRMWARE_CUT20		"wsm_20.bin"
-#define FIRMWARE_CUT11		"wsm_11.bin"
-#define FIRMWARE_CUT10		"wsm_10.bin"
-#define SDD_FILE_CW1X60		"sdd_cw1x60.bin"
-#define SDD_FILE_22		"sdd_22.bin"
-#define SDD_FILE_20		"sdd_20.bin"
-#define SDD_FILE_11		"sdd_11.bin"
-#define SDD_FILE_10		"sdd_10.bin"
+struct ssw101b_common;
+
+#define SSW101B_FIRMWARE	"ssw101b/ssw101b-usb.bin"
 
 int ssw101b_load_firmware(struct ssw101b_common *priv);
+void ssw101b_stop_firmware(struct ssw101b_common *priv);
 
-/* SDD definitions */
-#define SDD_PTA_CFG_ELT_ID 0xEB
-#define SDD_REFERENCE_FREQUENCY_ELT_ID 0xc5
-u32 ssw101b_dpll_from_clk(u16 clk);
-
-#endif
+#endif /* SSW101B_FWIO_H */

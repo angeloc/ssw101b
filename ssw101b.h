@@ -24,13 +24,11 @@
 #include "wsm.h"
 #include "scan.h"
 #include "txrx.h"
-#include "pm.h"
 
 /* Forward declarations */
-struct hwbus_ops;
+struct ssw101b_usb;
 struct task_struct;
 struct ssw101b_debug_priv;
-struct firmware;
 
 #define SSW101B_MAX_CTRL_FRAME_LEN	(0x1000)
 
@@ -76,7 +74,6 @@ enum ssw101b_link_status {
 	SSW101B_LINK_RESET_REMAP,
 };
 
-extern int ssw101b_power_mode;
 extern const char * const ssw101b_fw_types[];
 
 struct ssw101b_link_entry {
@@ -101,26 +98,7 @@ struct ssw101b_common {
 	u8 mac_addr[ETH_ALEN];
 
 	/* Hardware interface */
-	const struct hwbus_ops		*hwbus_ops;
-	struct hwbus_priv		*hwbus_priv;
-
-	/* Hardware information */
-	enum {
-		HIF_9000_SILICON_VERSATILE = 0,
-		HIF_8601_VERSATILE,
-		HIF_8601_SILICON,
-	} hw_type;
-	enum {
-		SSW101B_HW_REV_CUT10 = 10,
-		SSW101B_HW_REV_CUT11 = 11,
-		SSW101B_HW_REV_CUT20 = 20,
-		SSW101B_HW_REV_CUT22 = 22,
-		CW1X60_HW_REV       = 40,
-	} hw_revision;
-	int                             hw_refclk;
-	bool				hw_have_5ghz;
-	const struct firmware		*sdd;
-	char                            *sdd_path;
+	struct ssw101b_usb		*usb;
 
 	struct ssw101b_debug_priv	*debug;
 
@@ -170,7 +148,6 @@ struct ssw101b_common {
 	u8				ba_rx_tid_mask;
 	u8				ba_tx_tid_mask;
 
-	struct ssw101b_pm_state		pm_state;
 
 	struct wsm_p2p_ps_modeinfo	p2p_ps_modeinfo;
 	struct wsm_uapsd_info		uapsd_info;
@@ -193,21 +170,14 @@ struct ssw101b_common {
 	int				bh_error;
 	wait_queue_head_t		bh_wq;
 	wait_queue_head_t		bh_evt_wq;
-	u8				buf_id_tx;
-	u8				buf_id_rx;
+	struct sk_buff_head		rx_queue;
 	u8				wsm_rx_seq;
 	u8				wsm_tx_seq;
+	u8				usb_tx_seq;
 	int				hw_bufs_used;
-	bool				powersave_enabled;
-	bool				device_can_sleep;
 
 	/* Scan status */
 	struct ssw101b_scan scan;
-	/* Keep ssw101b awake (WUP = 1) 1 second after each scan to avoid
-	 * FW issue with sleeping/waking up.
-	 */
-	atomic_t			recent_scan;
-	struct delayed_work		clear_recent_scan_work;
 
 	/* WSM */
 	struct wsm_startup_ind		wsm_caps;
@@ -219,8 +189,6 @@ struct ssw101b_common {
 	int                             firmware_ready;
 	atomic_t			tx_lock;
 
-	/* WSM debug */
-	int				wsm_enable_wsm_dumps;
 
 	/* WSM Join */
 	enum ssw101b_join_status	join_status;
@@ -287,15 +255,9 @@ struct ssw101b_sta_priv {
 };
 
 /* interfaces for the drivers */
-int ssw101b_core_probe(const struct hwbus_ops *hwbus_ops,
-		      struct hwbus_priv *hwbus,
-		      struct device *pdev,
-		      struct ssw101b_common **pself,
-		      int ref_clk, const u8 *macaddr,
-		      const char *sdd_path, bool have_5ghz);
-void ssw101b_core_release(struct ssw101b_common *self);
-
-#define FWLOAD_BLOCK_SIZE (1024)
+int ssw101b_core_probe(struct ssw101b_usb *usb, struct device *pdev,
+		       struct ssw101b_common **pself);
+void ssw101b_core_release(struct ssw101b_common *self, bool unplugged);
 
 static inline int ssw101b_is_ht(const struct ssw101b_ht_info *ht_info)
 {

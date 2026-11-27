@@ -41,7 +41,6 @@ int ssw101b_hw_scan(struct ieee80211_hw *hw,
 		   struct ieee80211_scan_request *hw_req);
 void ssw101b_scan_work(struct work_struct *work);
 void ssw101b_scan_timeout(struct work_struct *work);
-void ssw101b_clear_recent_scan_work(struct work_struct *work);
 void ssw101b_scan_complete_cb(struct ssw101b_common *priv,
 			     struct wsm_scan_complete *arg);
 void ssw101b_scan_failed_cb(struct ssw101b_common *priv);

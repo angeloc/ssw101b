@@ -123,8 +123,6 @@ static void __ssw101b_queue_gc(struct ssw101b_queue *queue,
 		} else if (item) {
 			unsigned long tmo = item->queue_timestamp + queue->ttl;
 			mod_timer(&queue->gc, tmo);
-			ssw101b_pm_stay_awake(&stats->priv->pm_state,
-					     tmo - jiffies);
 		}
 	}
 }

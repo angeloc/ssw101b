@@ -56,8 +56,6 @@ int ssw101b_start(struct ieee80211_hw *dev)
 	struct ssw101b_common *priv = dev->priv;
 	int ret = 0;
 
-	ssw101b_pm_stay_awake(&priv->pm_state, HZ);
-
 	mutex_lock(&priv->conf_mutex);
 
 	/* default EDCA */
@@ -107,7 +105,6 @@ void ssw101b_stop(struct ieee80211_hw *dev, bool suspend)
 
 	cancel_delayed_work_sync(&priv->scan.probe_work);
 	cancel_delayed_work_sync(&priv->scan.timeout);
-	cancel_delayed_work_sync(&priv->clear_recent_scan_work);
 	cancel_delayed_work_sync(&priv->join_timeout);
 	ssw101b_cqm_bssloss_sm(priv, 0, 0, 0);
 	cancel_work_sync(&priv->unjoin_work);
@@ -403,7 +400,7 @@ int ssw101b_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 
 	if (changed & IEEE80211_CONF_CHANGE_IDLE) {
 		struct wsm_operational_mode mode = {
-			.power_mode = ssw101b_power_mode,
+			.power_mode = wsm_power_mode_quiescent,
 			.disable_more_flag_usage = true,
 		};
 
@@ -1054,58 +1051,6 @@ void ssw101b_bss_params_work(struct work_struct *work)
 /* ******************************************************************** */
 /* Internal API								*/
 
-/* This function is called to Parse the SDD file
- * to extract listen_interval and PTA related information
- * sdd is a TLV: u8 id, u8 len, u8 data[]
- */
-static int ssw101b_parse_sdd_file(struct ssw101b_common *priv)
-{
-	const u8 *p = priv->sdd->data;
-	int ret = 0;
-
-	while (p + 2 <= priv->sdd->data + priv->sdd->size) {
-		if (p + p[1] + 2 > priv->sdd->data + priv->sdd->size) {
-			pr_warn("Malformed sdd structure\n");
-			return -1;
-		}
-		switch (p[0]) {
-		case SDD_PTA_CFG_ELT_ID: {
-			u16 v;
-			if (p[1] < 4) {
-				pr_warn("SDD_PTA_CFG_ELT_ID malformed\n");
-				ret = -1;
-				break;
-			}
-			v = le16_to_cpu(*((__le16 *)(p + 2)));
-			if (!v)  /* non-zero means this is enabled */
-				break;
-
-			v = le16_to_cpu(*((__le16 *)(p + 4)));
-			priv->conf_listen_interval = (v >> 7) & 0x1F;
-			pr_debug("PTA found; Listen Interval %d\n",
-				 priv->conf_listen_interval);
-			break;
-		}
-		case SDD_REFERENCE_FREQUENCY_ELT_ID: {
-			u16 clk = le16_to_cpu(*((__le16 *)(p + 2)));
-			if (clk != priv->hw_refclk)
-				pr_warn("SDD file doesn't match configured refclk (%d vs %d)\n",
-					clk, priv->hw_refclk);
-			break;
-		}
-		default:
-			break;
-		}
-		p += p[1] + 2;
-	}
-
-	if (!priv->bt_present) {
-		pr_debug("PTA element NOT found.\n");
-		priv->conf_listen_interval = 0;
-	}
-	return ret;
-}
-
 int ssw101b_setup_mac(struct ssw101b_common *priv)
 {
 	int ret = 0;
@@ -1127,6 +1072,7 @@ int ssw101b_setup_mac(struct ssw101b_common *priv)
 
 	struct wsm_configuration cfg = {
 		.dot11StationId = &priv->mac_addr[0],
+		.dot11RtsThreshold = 1000,
 	};
 
 	/* Remember the decission here to make sure, we will handle
@@ -1135,17 +1081,6 @@ int ssw101b_setup_mac(struct ssw101b_common *priv)
 	if (threshold.rssiRcpiMode & WSM_RCPI_RSSI_USE_RSSI)
 		priv->cqm_use_rssi = true;
 
-	if (!priv->sdd) {
-		ret = request_firmware(&priv->sdd, priv->sdd_path, priv->pdev);
-		if (ret) {
-			pr_err("Can't load sdd file %s.\n", priv->sdd_path);
-			return ret;
-		}
-		ssw101b_parse_sdd_file(priv);
-	}
-
-	cfg.dpdData = priv->sdd->data;
-	cfg.dpdData_size = priv->sdd->size;
 	ret = wsm_configuration(priv, &cfg);
 	if (ret)
 		return ret;
@@ -1305,9 +1240,6 @@ static void ssw101b_do_join(struct ssw101b_common *priv)
 
 	wsm_flush_tx(priv);
 
-	/* Stay Awake for Join and Auth Timeouts and a bit more */
-	ssw101b_pm_stay_awake(&priv->pm_state,
-			     SSW101B_JOIN_TIMEOUT + SSW101B_AUTH_TIMEOUT);
 
 	ssw101b_update_listening(priv, false);
 
@@ -2149,14 +2081,6 @@ void ssw101b_suspend_resume(struct ssw101b_common *priv,
 		if (arg->stop) {
 			priv->tx_multicast = false;
 		} else {
-			/* Firmware sends this indication every DTIM if there
-			 * is a STA in powersave connected. There is no reason
-			 * to suspend, following wakeup will consume much more
-			 * power than it could be saved.
-			 */
-			ssw101b_pm_stay_awake(&priv->pm_state,
-					     priv->join_dtim_period *
-					     (priv->beacon_int + 20) * HZ / 1024);
 			priv->tx_multicast = (priv->aid0_bit_set &&
 					      priv->buffered_multicasts);
 			if (priv->tx_multicast) {
@@ -2321,7 +2245,7 @@ static int ssw101b_start_ap(struct ssw101b_common *priv)
 				conf->basic_rates),
 	};
 	struct wsm_operational_mode mode = {
-		.power_mode = ssw101b_power_mode,
+		.power_mode = wsm_power_mode_quiescent,
 		.disable_more_flag_usage = true,
 	};
 

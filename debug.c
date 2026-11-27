@@ -242,10 +242,6 @@ static int ssw101b_status_show(struct seq_file *seq, void *v)
 		   priv->wsm_caps.input_buffer_size);
 	seq_printf(seq, "Used bufs:  %d\n",
 		   priv->hw_bufs_used);
-	seq_printf(seq, "Powermgmt:  %s\n",
-		   priv->powersave_enabled ? "on" : "off");
-	seq_printf(seq, "Device:     %s\n",
-		   priv->device_can_sleep ? "asleep" : "awake");
 
 	spin_lock(&priv->wsm_cmd.lock);
 	seq_printf(seq, "WSM status: %s\n",
@@ -332,30 +328,6 @@ static int ssw101b_counters_show(struct seq_file *seq, void *v)
 
 DEFINE_SHOW_ATTRIBUTE(ssw101b_counters);
 
-static ssize_t ssw101b_wsm_dumps(struct file *file,
-	const char __user *user_buf, size_t count, loff_t *ppos)
-{
-	struct ssw101b_common *priv = file->private_data;
-	char buf[1];
-
-	if (!count)
-		return -EINVAL;
-	if (copy_from_user(buf, user_buf, 1))
-		return -EFAULT;
-
-	if (buf[0] == '1')
-		priv->wsm_enable_wsm_dumps = 1;
-	else
-		priv->wsm_enable_wsm_dumps = 0;
-
-	return count;
-}
-
-static const struct file_operations fops_wsm_dumps = {
-	.open = simple_open,
-	.write = ssw101b_wsm_dumps,
-	.llseek = default_llseek,
-};
 
 int ssw101b_debug_init(struct ssw101b_common *priv)
 {
@@ -371,8 +343,6 @@ int ssw101b_debug_init(struct ssw101b_common *priv)
 			    &ssw101b_status_fops);
 	debugfs_create_file("counters", 0400, d->debugfs_phy, priv,
 			    &ssw101b_counters_fops);
-	debugfs_create_file("wsm_dumps", 0200, d->debugfs_phy, priv,
-			    &fops_wsm_dumps);
 
 	return 0;
 }

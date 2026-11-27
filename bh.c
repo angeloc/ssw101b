@@ -9,76 +9,71 @@
  * ST-Ericsson UMAC CW1200 driver, which is
  * Copyright (c) 2010, ST-Ericsson
  * Author: Ajitpal Singh <ajitpal.singh@stericsson.com>
+ *
+ * USB transport for the SigmaStar SSW101B:
+ * Copyright (c) 2026 Angelo Compagnucci <angelo.compagnucci@gmail.com>
  */
 
 #include <linux/module.h>
 #include <net/mac80211.h>
-#include <linux/kthread.h>
-#include <linux/timer.h>
+#include <linux/skbuff.h>
 
 #include "ssw101b.h"
 #include "bh.h"
-#include "hwio.h"
 #include "wsm.h"
-#include "hwbus.h"
+#include "usb.h"
 #include "debug.h"
-#include "fwio.h"
 
-static int ssw101b_bh(void *arg);
+/* Several received frames in one message */
+struct wsm_multi_rx {
+	__le16 len;
+	__le16 id;
+	u8 num_frames;
+	u8 reserved[3];
+} __packed;
 
-#define DOWNLOAD_BLOCK_SIZE_WR	(0x1000 - 4)
-/* an SPI message cannot be bigger than (2"12-1)*2 bytes
- * "*2" to cvt to bytes
+/* One sequence number per frame */
+#define WSM_MULTI_RX_IND_ID		0x0811
+/* One sequence number for the whole message */
+#define WSM_SINGLE_SEQ_MULTI_RX_IND_ID	0x0813
+
+/* What the firmware leaves after each frame of a multi receive message,
+ * before the padding to a multiple of four bytes
  */
-#define MAX_SZ_RD_WR_BUFFERS	(DOWNLOAD_BLOCK_SIZE_WR*2)
-#define PIGGYBACK_CTRL_REG	(2)
-#define EFFECTIVE_BUF_SIZE	(MAX_SZ_RD_WR_BUFFERS - PIGGYBACK_CTRL_REG)
+#define WSM_MULTI_RX_FRAME_TRAILER	40
 
-/* Suspend state privates */
-enum ssw101b_bh_pm_state {
-	SSW101B_BH_RESUMED = 0,
-	SSW101B_BH_SUSPEND,
-	SSW101B_BH_SUSPENDED,
-	SSW101B_BH_RESUME,
-};
+#define WSM_EXCEPTION_IND_ID		0x0800
+
+static int ssw101b_bh(struct ssw101b_common *priv);
 
 static void ssw101b_bh_work(struct work_struct *work)
 {
 	struct ssw101b_common *priv =
-	container_of(work, struct ssw101b_common, bh_work);
+		container_of(work, struct ssw101b_common, bh_work);
+
 	ssw101b_bh(priv);
 }
 
 int ssw101b_register_bh(struct ssw101b_common *priv)
 {
-	int err = 0;
-	/* Realtime workqueue */
 	priv->bh_workqueue = alloc_workqueue("ssw101b_bh",
-				WQ_MEM_RECLAIM | WQ_HIGHPRI |
-				WQ_CPU_INTENSIVE | WQ_PERCPU,
-				1);
-
+					     WQ_MEM_RECLAIM | WQ_HIGHPRI |
+					     WQ_CPU_INTENSIVE | WQ_PERCPU, 1);
 	if (!priv->bh_workqueue)
 		return -ENOMEM;
 
 	INIT_WORK(&priv->bh_work, ssw101b_bh_work);
 
-	pr_debug("[BH] register.\n");
-
 	atomic_set(&priv->bh_rx, 0);
 	atomic_set(&priv->bh_tx, 0);
 	atomic_set(&priv->bh_term, 0);
-	atomic_set(&priv->bh_suspend, SSW101B_BH_RESUMED);
 	priv->bh_error = 0;
 	priv->hw_bufs_used = 0;
-	priv->buf_id_tx = 0;
-	priv->buf_id_rx = 0;
 	init_waitqueue_head(&priv->bh_wq);
 	init_waitqueue_head(&priv->bh_evt_wq);
 
-	err = !queue_work(priv->bh_workqueue, &priv->bh_work);
-	WARN_ON(err);
-	return err;
+	queue_work(priv->bh_workqueue, &priv->bh_work);
+	return 0;
 }
 
 void ssw101b_unregister_bh(struct ssw101b_common *priv)
@@ -89,65 +84,25 @@ void ssw101b_unregister_bh(struct ssw101b_common *priv)
 	destroy_workqueue(priv->bh_workqueue);
 	priv->bh_workqueue = NULL;
 
-	pr_debug("[BH] unregistered.\n");
+	skb_queue_purge(&priv->rx_queue);
 }
 
-void ssw101b_irq_handler(struct ssw101b_common *priv)
+/* Something came from the device: a message or the end of a transfer */
+void ssw101b_bh_rx_wakeup(struct ssw101b_common *priv)
 {
-	pr_debug("[BH] irq.\n");
-
-	/* Disable Interrupts! */
-	/* NOTE:  hwbus_ops->lock already held */
-	__ssw101b_irq_enable(priv, 0);
-
-	if (/* WARN_ON */(priv->bh_error))
-		return;
-
 	if (atomic_inc_return(&priv->bh_rx) == 1)
 		wake_up(&priv->bh_wq);
 }
-EXPORT_SYMBOL_GPL(ssw101b_irq_handler);
 
 void ssw101b_bh_wakeup(struct ssw101b_common *priv)
 {
-	pr_debug("[BH] wakeup.\n");
 	if (priv->bh_error) {
-		pr_err("[BH] wakeup failed (BH error)\n");
+		dev_dbg(priv->pdev, "bh wakeup failed, bh error\n");
 		return;
 	}
 
 	if (atomic_inc_return(&priv->bh_tx) == 1)
 		wake_up(&priv->bh_wq);
-}
-
-int ssw101b_bh_suspend(struct ssw101b_common *priv)
-{
-	pr_debug("[BH] suspend.\n");
-	if (priv->bh_error) {
-		wiphy_warn(priv->hw->wiphy, "BH error -- can't suspend\n");
-		return -EINVAL;
-	}
-
-	atomic_set(&priv->bh_suspend, SSW101B_BH_SUSPEND);
-	wake_up(&priv->bh_wq);
-	return wait_event_timeout(priv->bh_evt_wq, priv->bh_error ||
-		(SSW101B_BH_SUSPENDED == atomic_read(&priv->bh_suspend)),
-		 1 * HZ) ? 0 : -ETIMEDOUT;
-}
-
-int ssw101b_bh_resume(struct ssw101b_common *priv)
-{
-	pr_debug("[BH] resume.\n");
-	if (priv->bh_error) {
-		wiphy_warn(priv->hw->wiphy, "BH error -- can't resume\n");
-		return -EINVAL;
-	}
-
-	atomic_set(&priv->bh_suspend, SSW101B_BH_RESUME);
-	wake_up(&priv->bh_wq);
-	return wait_event_timeout(priv->bh_evt_wq, priv->bh_error ||
-		(SSW101B_BH_RESUMED == atomic_read(&priv->bh_suspend)),
-		1 * HZ) ? 0 : -ETIMEDOUT;
 }
 
 static inline void wsm_alloc_tx_buffer(struct ssw101b_common *priv)
@@ -170,196 +125,214 @@ int wsm_release_tx_buffer(struct ssw101b_common *priv, int count)
 	return ret;
 }
 
-static int ssw101b_bh_read_ctrl_reg(struct ssw101b_common *priv,
-					  u16 *ctrl_reg)
+/* Handle one message of the device. Consumes the skb. */
+static int ssw101b_bh_rx_one(struct ssw101b_common *priv, struct sk_buff *skb,
+			     bool check_seq, int *tx)
 {
+	struct wsm_hdr *wsm = (struct wsm_hdr *)skb->data;
+	size_t wsm_len = __le16_to_cpu(wsm->len);
+	u16 wsm_id = __le16_to_cpu(wsm->id) & 0xFFF;
+	u8 wsm_seq = (__le16_to_cpu(wsm->id) >> 13) & 7;
 	int ret;
 
-	ret = ssw101b_reg_read_16(priv,
-			ST90TDS_CONTROL_REG_ID, ctrl_reg);
-	if (ret) {
-		ret = ssw101b_reg_read_16(priv,
-				ST90TDS_CONTROL_REG_ID, ctrl_reg);
-		if (ret)
-			pr_err("[BH] Failed to read control register.\n");
-	}
-
-	return ret;
-}
-
-static int ssw101b_device_wakeup(struct ssw101b_common *priv)
-{
-	u16 ctrl_reg;
-	int ret;
-
-	pr_debug("[BH] Device wakeup.\n");
-
-	/* First, set the dpll register */
-	ret = ssw101b_reg_write_32(priv, ST90TDS_TSET_GEN_R_W_REG_ID,
-				  ssw101b_dpll_from_clk(priv->hw_refclk));
-	if (WARN_ON(ret))
-		return ret;
-
-	/* To force the device to be always-on, the host sets WLAN_UP to 1 */
-	ret = ssw101b_reg_write_16(priv, ST90TDS_CONTROL_REG_ID,
-			ST90TDS_CONT_WUP_BIT);
-	if (WARN_ON(ret))
-		return ret;
-
-	ret = ssw101b_bh_read_ctrl_reg(priv, &ctrl_reg);
-	if (WARN_ON(ret))
-		return ret;
-
-	/* If the device returns WLAN_RDY as 1, the device is active and will
-	 * remain active.
-	 */
-	if (ctrl_reg & ST90TDS_CONT_RDY_BIT) {
-		pr_debug("[BH] Device awake.\n");
-		return 1;
-	}
-
-	return 0;
-}
-
-/* Must be called from BH thraed. */
-void ssw101b_enable_powersave(struct ssw101b_common *priv,
-			     bool enable)
-{
-	pr_debug("[BH] Powerave is %s.\n",
-		 enable ? "enabled" : "disabled");
-	priv->powersave_enabled = enable;
-}
-
-static int ssw101b_bh_rx_helper(struct ssw101b_common *priv,
-			       uint16_t *ctrl_reg,
-			       int *tx)
-{
-	size_t read_len = 0;
-	struct sk_buff *skb_rx = NULL;
-	struct wsm_hdr *wsm;
-	size_t wsm_len;
-	u16 wsm_id;
-	u8 wsm_seq;
-	int rx_resync = 1;
-
-	size_t alloc_len;
-	u8 *data;
-
-	read_len = (*ctrl_reg & ST90TDS_CONT_NEXT_LEN_MASK) * 2;
-	if (!read_len)
-		return 0; /* No more work */
-
-	if (WARN_ON((read_len < sizeof(struct wsm_hdr)) ||
-		    (read_len > EFFECTIVE_BUF_SIZE))) {
-		pr_debug("Invalid read len: %zu (%04x)",
-			 read_len, *ctrl_reg);
+	if (wsm_len < sizeof(*wsm) || wsm_len > skb->len) {
+		dev_err(priv->pdev, "bad message length %zu, %u received\n",
+			wsm_len, skb->len);
 		goto err;
 	}
+	skb_trim(skb, wsm_len);
 
-	/* Add SIZE of PIGGYBACK reg (CONTROL Reg)
-	 * to the NEXT Message length + 2 Bytes for SKB
-	 */
-	read_len = read_len + 2;
-
-	alloc_len = priv->hwbus_ops->align_size(
-		priv->hwbus_priv, read_len);
-
-	/* Check if not exceeding CW1200 capabilities */
-	if (WARN_ON_ONCE(alloc_len > EFFECTIVE_BUF_SIZE)) {
-		pr_debug("Read aligned len: %zu\n",
-			 alloc_len);
-	}
-
-	skb_rx = dev_alloc_skb(alloc_len);
-	if (WARN_ON(!skb_rx))
-		goto err;
-
-	skb_trim(skb_rx, 0);
-	skb_put(skb_rx, read_len);
-	data = skb_rx->data;
-	if (WARN_ON(!data))
-		goto err;
-
-	if (WARN_ON(ssw101b_data_read(priv, data, alloc_len))) {
-		pr_err("rx blew up, len %zu\n", alloc_len);
-		goto err;
-	}
-
-	/* Piggyback */
-	*ctrl_reg = __le16_to_cpu(
-		((__le16 *)data)[alloc_len / 2 - 1]);
-
-	wsm = (struct wsm_hdr *)data;
-	wsm_len = __le16_to_cpu(wsm->len);
-	if (WARN_ON(wsm_len > read_len))
-		goto err;
-
-	if (priv->wsm_enable_wsm_dumps)
-		print_hex_dump_bytes("<-- ",
-				     DUMP_PREFIX_NONE,
-				     data, wsm_len);
-
-	wsm_id  = __le16_to_cpu(wsm->id) & 0xFFF;
-	wsm_seq = (__le16_to_cpu(wsm->id) >> 13) & 7;
-
-	skb_trim(skb_rx, wsm_len);
-
-	if (wsm_id == 0x0800) {
-		wsm_handle_exception(priv,
-				     &data[sizeof(*wsm)],
+	if (wsm_id == WSM_EXCEPTION_IND_ID) {
+		wsm_handle_exception(priv, &skb->data[sizeof(*wsm)],
 				     wsm_len - sizeof(*wsm));
 		goto err;
-	} else if (!rx_resync) {
-		if (WARN_ON(wsm_seq != priv->wsm_rx_seq))
-			goto err;
 	}
-	priv->wsm_rx_seq = (wsm_seq + 1) & 7;
-	rx_resync = 0;
+
+	if (!priv->firmware_ready) {
+		/* The device is not reset when the driver goes away:
+		 * whatever was left to read before the new firmware
+		 * starts is dropped.
+		 */
+		if (wsm_id != WSM_STARTUP_IND_ID) {
+			dev_kfree_skb(skb);
+			return 0;
+		}
+	} else if (check_seq && wsm_seq != priv->wsm_rx_seq) {
+		dev_err(priv->pdev,
+			"message 0x%04x out of sequence: %u, expected %u\n",
+			wsm_id, wsm_seq, priv->wsm_rx_seq);
+		goto err;
+	}
+	if (check_seq)
+		priv->wsm_rx_seq = (wsm_seq + 1) & 7;
 
 	if (wsm_id & 0x0400) {
-		int rc = wsm_release_tx_buffer(priv, 1);
-		if (WARN_ON(rc < 0)) {
-			dev_kfree_skb(skb_rx);
-			return rc;
-		} else if (rc > 0) {
-			*tx = 1;
-		}
+		ret = wsm_release_tx_buffer(priv, 1);
+		if (ret < 0)
+			goto err;
+		*tx = 1;
 	}
 
-	/* ssw101b_wsm_rx takes care on SKB livetime */
-	if (WARN_ON(wsm_handle_rx(priv, wsm_id, wsm, &skb_rx)))
+	/* wsm_handle_rx takes care on SKB livetime */
+	ret = wsm_handle_rx(priv, wsm_id, wsm, &skb);
+	if (ret) {
+		dev_err(priv->pdev, "cannot handle message 0x%04x: %d\n",
+			wsm_id, ret);
 		goto err;
+	}
 
-	dev_kfree_skb(skb_rx);
-
+	dev_kfree_skb(skb);
 	return 0;
 
 err:
-	dev_kfree_skb(skb_rx);
-	return -1;
+	dev_kfree_skb(skb);
+	return -EIO;
 }
 
-static int ssw101b_bh_tx_helper(struct ssw101b_common *priv,
-			       int *pending_tx,
-			       int *tx_burst)
+/* Split a multi receive message into its frames. Does not consume the skb. */
+static int ssw101b_bh_rx_multi(struct ssw101b_common *priv,
+			       struct sk_buff *skb, bool check_seq, int *tx)
 {
+	struct wsm_multi_rx *multi = (struct wsm_multi_rx *)skb->data;
+	unsigned int frames;
+	size_t left, step;
+	u8 *pos;
+	int ret;
+
+	if (skb->len < sizeof(*multi) ||
+	    __le16_to_cpu(multi->len) > skb->len ||
+	    __le16_to_cpu(multi->len) < sizeof(*multi)) {
+		dev_err(priv->pdev, "bad multi receive message\n");
+		return -EIO;
+	}
+
+	left = __le16_to_cpu(multi->len) - sizeof(*multi);
+	pos = skb->data + sizeof(*multi);
+
+	for (frames = multi->num_frames; frames; frames--) {
+		struct wsm_hdr *wsm = (struct wsm_hdr *)pos;
+		struct sk_buff *frame;
+		size_t wsm_len;
+
+		if (left < sizeof(*wsm))
+			break;
+		wsm_len = __le16_to_cpu(wsm->len);
+		if (wsm_len < sizeof(*wsm) || wsm_len > left)
+			break;
+
+		frame = dev_alloc_skb(wsm_len);
+		if (!frame)
+			return -ENOMEM;
+		skb_put_data(frame, pos, wsm_len);
+
+		ret = ssw101b_bh_rx_one(priv, frame, check_seq, tx);
+		if (ret)
+			return ret;
+
+		step = ALIGN(wsm_len + WSM_MULTI_RX_FRAME_TRAILER, 4);
+		if (step >= left)
+			left = 0;
+		else
+			left -= step;
+		pos += step;
+	}
+
+	if (frames) {
+		dev_err(priv->pdev,
+			"multi receive message is short of %u frames\n",
+			frames);
+		return -EIO;
+	}
+
+	return 0;
+}
+
+static int ssw101b_bh_rx_helper(struct ssw101b_common *priv,
+				struct sk_buff *skb, int *tx)
+{
+	struct wsm_hdr *wsm = (struct wsm_hdr *)skb->data;
+	u16 wsm_id = __le16_to_cpu(wsm->id) & 0xFFF;
+	u8 wsm_seq = (__le16_to_cpu(wsm->id) >> 13) & 7;
+	int ret;
+
+	switch (wsm_id) {
+	case WSM_SINGLE_SEQ_MULTI_RX_IND_ID:
+		if (wsm_seq != priv->wsm_rx_seq) {
+			dev_err(priv->pdev,
+				"message 0x%04x out of sequence: %u, expected %u\n",
+				wsm_id, wsm_seq, priv->wsm_rx_seq);
+			ret = -EIO;
+			break;
+		}
+		priv->wsm_rx_seq = (wsm_seq + 1) & 7;
+		ret = ssw101b_bh_rx_multi(priv, skb, false, tx);
+		break;
+	case WSM_MULTI_RX_IND_ID:
+		ret = ssw101b_bh_rx_multi(priv, skb, true, tx);
+		break;
+	default:
+		return ssw101b_bh_rx_one(priv, skb, true, tx);
+	}
+
+	dev_kfree_skb(skb);
+	return ret;
+}
+
+/* The device does not confirm most data frames: once the transfer is over
+ * the frame is reported as sent, the firmware does the retries and the rate
+ * control by itself.
+ */
+static void ssw101b_bh_tx_done_frame(struct ssw101b_common *priv,
+				     u32 packet_id, int status)
+{
+	struct wsm_tx_confirm confirm = {
+		.packet_id = packet_id,
+		.status = status ? WSM_STATUS_FAILURE : WSM_STATUS_SUCCESS,
+	};
+
+	ssw101b_tx_confirm_cb(priv, 0, &confirm);
+}
+
+static int ssw101b_bh_tx_done(struct ssw101b_common *priv, int *tx)
+{
+	enum ssw101b_tx_done done;
+	u32 packet_id;
+	int status;
+
+	while (ssw101b_usb_tx_done(priv, &done, &packet_id, &status)) {
+		/* A transfer slot is free again */
+		*tx = 1;
+
+		if (status && status != -ENOENT && status != -ESHUTDOWN)
+			dev_err(priv->pdev, "transmit failed: %d\n", status);
+
+		switch (done) {
+		case SSW101B_TX_DONE_FRAME:
+			if (wsm_release_tx_buffer(priv, 1) < 0)
+				return -EIO;
+			ssw101b_bh_tx_done_frame(priv, packet_id, status);
+			break;
+		case SSW101B_TX_DONE_CMD:
+			if (wsm_release_tx_buffer(priv, 1) < 0)
+				return -EIO;
+			wsm_cmd_complete(priv, status);
+			break;
+		case SSW101B_TX_DONE_NONE:
+			break;
+		}
+	}
+
+	return 0;
+}
+
+static int ssw101b_bh_tx_helper(struct ssw101b_common *priv, int *tx_burst)
+{
+	enum ssw101b_tx_done done = SSW101B_TX_DONE_NONE;
+	struct wsm_hdr_tx *wsm;
+	u32 packet_id = 0;
 	size_t tx_len;
 	u8 *data;
 	int ret;
-	struct wsm_hdr *wsm;
-
-	if (priv->device_can_sleep) {
-		ret = ssw101b_device_wakeup(priv);
-		if (WARN_ON(ret < 0)) { /* Error in wakeup */
-			*pending_tx = 1;
-			return 0;
-		} else if (ret) { /* Woke up */
-			priv->device_can_sleep = false;
-		} else { /* Did not awake */
-			*pending_tx = 1;
-			return 0;
-		}
-	}
 
 	wsm_alloc_tx_buffer(priv);
 	ret = wsm_get_tx(priv, &data, &tx_len, tx_burst);
@@ -370,36 +343,44 @@ static int ssw101b_bh_tx_helper(struct ssw101b_common *priv,
 		return 0; /* No work */
 	}
 
-	wsm = (struct wsm_hdr *)data;
-	BUG_ON(tx_len < sizeof(*wsm));
-	BUG_ON(__le16_to_cpu(wsm->len) != tx_len);
+	wsm = (struct wsm_hdr_tx *)data;
+	if (WARN_ON(tx_len < sizeof(*wsm) ||
+		    __le16_to_cpu(wsm->len) != tx_len)) {
+		wsm_release_tx_buffer(priv, 1);
+		return -EINVAL;
+	}
 
 	atomic_inc(&priv->bh_tx);
 
-	tx_len = priv->hwbus_ops->align_size(
-		priv->hwbus_priv, tx_len);
-
-	/* Check if not exceeding CW1200 capabilities */
-	if (WARN_ON_ONCE(tx_len > EFFECTIVE_BUF_SIZE))
-		pr_debug("Write aligned len: %zu\n", tx_len);
-
+	wsm->flag = __cpu_to_le32(WSM_TX_FLAG_MAGIC | WSM_TX_FLAG_FIXED |
+				  (priv->usb_tx_seq & WSM_TX_FLAG_SEQ_MASK));
 	wsm->id &= __cpu_to_le16(0xffff ^ WSM_TX_SEQ(WSM_TX_SEQ_MAX));
 	wsm->id |= __cpu_to_le16(WSM_TX_SEQ(priv->wsm_tx_seq));
 
-	if (WARN_ON(ssw101b_data_write(priv, data, tx_len))) {
-		pr_err("tx blew up, len %zu\n", tx_len);
-		wsm_release_tx_buffer(priv, 1);
-		return -1; /* Error */
+	if (data == priv->wsm_cmd.ptr) {
+		if (priv->wsm_cmd.cmd == WSM_FIRMWARE_CHECK_ID)
+			done = SSW101B_TX_DONE_CMD;
+	} else {
+		struct wsm_tx *frame = (struct wsm_tx *)data;
+
+		packet_id = frame->packet_id;
+		if (!(frame->ht_tx_parameters &
+		      __cpu_to_le32(WSM_HT_TX_NEED_CONFIRM)))
+			done = SSW101B_TX_DONE_FRAME;
 	}
 
-	if (priv->wsm_enable_wsm_dumps)
-		print_hex_dump_bytes("--> ",
-				     DUMP_PREFIX_NONE,
-				     data,
-				     __le16_to_cpu(wsm->len));
+	ret = ssw101b_usb_tx(priv, data, tx_len,
+			     __le16_to_cpu(wsm->usb_len), done, packet_id);
+	if (ret) {
+		dev_err(priv->pdev, "cannot send a %zu byte message: %d\n",
+			tx_len, ret);
+		wsm_release_tx_buffer(priv, 1);
+		return ret;
+	}
 
 	wsm_txed(priv, data);
 	priv->wsm_tx_seq = (priv->wsm_tx_seq + 1) & WSM_TX_SEQ_MAX;
+	priv->usb_tx_seq++;
 
 	if (*tx_burst > 1) {
 		ssw101b_debug_tx_burst(priv);
@@ -409,200 +390,104 @@ static int ssw101b_bh_tx_helper(struct ssw101b_common *priv,
 	return 0;
 }
 
-static int ssw101b_bh(void *arg)
+static bool ssw101b_bh_tx_stuck(struct ssw101b_common *priv)
 {
-	struct ssw101b_common *priv = arg;
-	int rx, tx, term, suspend;
-	u16 ctrl_reg = 0;
-	int tx_allowed;
+	unsigned long timestamp = jiffies;
+	int pending = 0;
+	long timeout;
+	int i;
+
+	/* Get a timestamp of "oldest" frame */
+	for (i = 0; i < 4; ++i)
+		pending += ssw101b_queue_get_xmit_timestamp(&priv->tx_queue[i],
+							    &timestamp,
+							    priv->pending_frame_id);
+
+	/* Check if frame transmission is timed out. */
+	timeout = timestamp + WSM_CMD_LAST_CHANCE_TIMEOUT + 1 * HZ - jiffies;
+	if (pending && timeout < 0) {
+		wiphy_warn(priv->hw->wiphy,
+			   "Timeout waiting for TX confirm (%d/%d pending, %ld vs %lu).\n",
+			   priv->hw_bufs_used, pending, timestamp, jiffies);
+		return true;
+	}
+
+	return false;
+}
+
+static int ssw101b_bh(struct ssw101b_common *priv)
+{
+	struct sk_buff *skb;
+	int rx, tx, term;
 	int pending_tx = 0;
 	int tx_burst;
 	long status;
-	u32 dummy;
 	int ret;
 
 	for (;;) {
-		if (!priv->hw_bufs_used &&
-		    priv->powersave_enabled &&
-		    !priv->device_can_sleep &&
-		    !atomic_read(&priv->recent_scan)) {
+		/* Look for stuck frames while the device owes confirmations */
+		if (priv->hw_bufs_used)
 			status = 1 * HZ;
-			pr_debug("[BH] Device wakedown. No data.\n");
-			ssw101b_reg_write_16(priv, ST90TDS_CONTROL_REG_ID, 0);
-			priv->device_can_sleep = true;
-		} else if (priv->hw_bufs_used) {
-			/* Interrupt loss detection */
-			status = 1 * HZ;
-		} else {
+		else
 			status = MAX_SCHEDULE_TIMEOUT;
-		}
 
-		/* Dummy Read for SDIO retry mechanism*/
-		if ((priv->hw_type != -1) &&
-		    (atomic_read(&priv->bh_rx) == 0) &&
-		    (atomic_read(&priv->bh_tx) == 0))
-			ssw101b_reg_read(priv, ST90TDS_CONFIG_REG_ID,
-					&dummy, sizeof(dummy));
-
-		pr_debug("[BH] waiting ...\n");
 		status = wait_event_interruptible_timeout(priv->bh_wq, ({
 				rx = atomic_xchg(&priv->bh_rx, 0);
 				tx = atomic_xchg(&priv->bh_tx, 0);
 				term = atomic_xchg(&priv->bh_term, 0);
-				suspend = pending_tx ?
-					0 : atomic_read(&priv->bh_suspend);
-				(rx || tx || term || suspend || priv->bh_error);
+				(rx || tx || term || priv->bh_error);
 			}), status);
-
-		pr_debug("[BH] - rx: %d, tx: %d, term: %d, bh_err: %d, suspend: %d, status: %ld\n",
-			 rx, tx, term, suspend, priv->bh_error, status);
 
 		/* Did an error occur? */
 		if ((status < 0 && status != -ERESTARTSYS) ||
-		    term || priv->bh_error) {
+		    term || priv->bh_error)
 			break;
-		}
+
 		if (!status) {  /* wait_event timed out */
-			unsigned long timestamp = jiffies;
-			long timeout;
-			int pending = 0;
-			int i;
-
-			/* Check to see if we have any outstanding frames */
-			if (priv->hw_bufs_used && (!rx || !tx)) {
-				wiphy_warn(priv->hw->wiphy,
-					   "Missed interrupt? (%d frames outstanding)\n",
-					   priv->hw_bufs_used);
-				rx = 1;
-
-				/* Get a timestamp of "oldest" frame */
-				for (i = 0; i < 4; ++i)
-					pending += ssw101b_queue_get_xmit_timestamp(
-						&priv->tx_queue[i],
-						&timestamp,
-						priv->pending_frame_id);
-
-				/* Check if frame transmission is timed out.
-				 * Add an extra second with respect to possible
-				 * interrupt loss.
-				 */
-				timeout = timestamp +
-					WSM_CMD_LAST_CHANCE_TIMEOUT +
-					1 * HZ  -
-					jiffies;
-
-				/* And terminate BH thread if the frame is "stuck" */
-				if (pending && timeout < 0) {
-					wiphy_warn(priv->hw->wiphy,
-						   "Timeout waiting for TX confirm (%d/%d pending, %ld vs %lu).\n",
-						   priv->hw_bufs_used, pending,
-						   timestamp, jiffies);
-					break;
-				}
-			} else if (!priv->device_can_sleep &&
-				   !atomic_read(&priv->recent_scan)) {
-				pr_debug("[BH] Device wakedown. Timeout.\n");
-				ssw101b_reg_write_16(priv,
-						    ST90TDS_CONTROL_REG_ID, 0);
-				priv->device_can_sleep = true;
-			}
-			goto done;
-		} else if (suspend) {
-			pr_debug("[BH] Device suspend.\n");
-			if (priv->powersave_enabled) {
-				pr_debug("[BH] Device wakedown. Suspend.\n");
-				ssw101b_reg_write_16(priv,
-						    ST90TDS_CONTROL_REG_ID, 0);
-				priv->device_can_sleep = true;
-			}
-
-			atomic_set(&priv->bh_suspend, SSW101B_BH_SUSPENDED);
-			wake_up(&priv->bh_evt_wq);
-			status = wait_event_interruptible(priv->bh_wq,
-							  SSW101B_BH_RESUME == atomic_read(&priv->bh_suspend));
-			if (status < 0) {
-				wiphy_err(priv->hw->wiphy,
-					  "Failed to wait for resume: %ld.\n",
-					  status);
+			if (priv->hw_bufs_used && ssw101b_bh_tx_stuck(priv))
 				break;
-			}
-			pr_debug("[BH] Device resume.\n");
-			atomic_set(&priv->bh_suspend, SSW101B_BH_RESUMED);
-			wake_up(&priv->bh_evt_wq);
-			atomic_inc(&priv->bh_rx);
-			goto done;
+			continue;
 		}
 
-	rx:
 		tx += pending_tx;
 		pending_tx = 0;
 
-		if (ssw101b_bh_read_ctrl_reg(priv, &ctrl_reg))
+		if (ssw101b_bh_tx_done(priv, &tx))
 			break;
 
-		/* Don't bother trying to rx unless we have data to read */
-		if (ctrl_reg & ST90TDS_CONT_NEXT_LEN_MASK) {
-			ret = ssw101b_bh_rx_helper(priv, &ctrl_reg, &tx);
-			if (ret < 0)
-				break;
-			/* Double up here if there's more data.. */
-			if (ctrl_reg & ST90TDS_CONT_NEXT_LEN_MASK) {
-				ret = ssw101b_bh_rx_helper(priv, &ctrl_reg, &tx);
-				if (ret < 0)
-					break;
-			}
-		}
+		ret = 0;
+		while (!ret && (skb = skb_dequeue(&priv->rx_queue)))
+			ret = ssw101b_bh_rx_helper(priv, skb, &tx);
+		if (ret)
+			break;
 
-	tx:
-		if (tx) {
+		while (tx) {
 			tx = 0;
 
-			BUG_ON(priv->hw_bufs_used > priv->wsm_caps.input_buffers);
-			tx_burst = priv->wsm_caps.input_buffers - priv->hw_bufs_used;
-			tx_allowed = tx_burst > 0;
-
-			if (!tx_allowed) {
-				/* Buffers full.  Ensure we process tx
-				 * after we handle rx..
+			tx_burst = priv->wsm_caps.input_buffers -
+				priv->hw_bufs_used;
+			if (tx_burst <= 0 || !ssw101b_usb_tx_ready(priv)) {
+				/* Tried again when a confirmation comes or
+				 * a transfer ends
 				 */
-				pending_tx = tx;
-				goto done_rx;
+				pending_tx = 1;
+				break;
 			}
-			ret = ssw101b_bh_tx_helper(priv, &pending_tx, &tx_burst);
+
+			ret = ssw101b_bh_tx_helper(priv, &tx_burst);
 			if (ret < 0)
 				break;
-			if (ret > 0) /* More to transmit */
-				tx = ret;
-
-			/* Re-read ctrl reg */
-			if (ssw101b_bh_read_ctrl_reg(priv, &ctrl_reg))
-				break;
+			/* Look for the next frame, unless TX is locked */
+			tx = ret || atomic_xchg(&priv->bh_tx, 0);
 		}
-
-	done_rx:
-		if (priv->bh_error)
+		if (ret < 0)
 			break;
-		if (ctrl_reg & ST90TDS_CONT_NEXT_LEN_MASK)
-			goto rx;
-		if (tx)
-			goto tx;
-
-	done:
-		/* Re-enable device interrupts */
-		priv->hwbus_ops->lock(priv->hwbus_priv);
-		__ssw101b_irq_enable(priv, 1);
-		priv->hwbus_ops->unlock(priv->hwbus_priv);
 	}
 
-	/* Explicitly disable device interrupts */
-	priv->hwbus_ops->lock(priv->hwbus_priv);
-	__ssw101b_irq_enable(priv, 0);
-	priv->hwbus_ops->unlock(priv->hwbus_priv);
-
 	if (!term) {
-		pr_err("[BH] Fatal error, exiting.\n");
+		dev_err(priv->pdev, "fatal error, the device is stopped\n");
 		priv->bh_error = 1;
-		/* TODO: schedule_work(recovery) */
+		wsm_cmd_complete(priv, -EIO);
 	}
 	return 0;
 }

@@ -1,31 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-only
 config SSW101B
-	tristate "CW1200 WLAN support"
-	depends on MAC80211 && CFG80211
+	tristate "SigmaStar SSW101B USB Wi-Fi support"
+	depends on MAC80211 && CFG80211 && USB
+	select FW_LOADER
 	help
-	  This is a driver for the ST-E CW1100 & CW1200 WLAN chipsets.
-	  This option just enables the driver core, see below for
-	  specific bus support.
+	  This is a driver for the SigmaStar SSW101B 2.4 GHz 802.11b/g/n
+	  USB Wi-Fi chip (USB ID 1b20:8888), an AltoBeam ATBM60xx-family
+	  design found on SigmaStar SSD20x boards.
 
-if SSW101B
+	  The driver needs the firmware file ssw101b/ssw101b-usb.bin.
 
-config SSW101B_WLAN_SDIO
-	tristate "Support SDIO platforms"
-	depends on SSW101B && MMC
-	help
-	  Enable support for the CW1200 connected via an SDIO bus.
-	  By default this driver only supports the Sagrad SG901-1091/1098 EVK
-	  and similar designs that utilize a hardware reset circuit. To
-	  support different CW1200 SDIO designs you will need to override
-	  the default platform data by calling ssw101b_sdio_set_platform_data()
-	  in your board setup file.
-
-config SSW101B_WLAN_SPI
-	tristate "Support SPI platforms"
-	depends on SSW101B && SPI
-	help
-	  Enables support for the CW1200 connected via a SPI bus.  You will
-	  need to add appropriate platform data glue in your board setup
-	  file.
-
-endif
+	  To compile this driver as a module, choose M here: the module
+	  will be called ssw101b.

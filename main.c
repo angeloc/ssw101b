@@ -27,35 +27,17 @@
 
 #include "ssw101b.h"
 #include "txrx.h"
-#include "hwbus.h"
 #include "fwio.h"
-#include "hwio.h"
 #include "bh.h"
 #include "sta.h"
 #include "scan.h"
 #include "debug.h"
-#include "pm.h"
+#include "usb.h"
 
 MODULE_AUTHOR("Dmitry Tarnyagin <dmitry.tarnyagin@lockless.no>");
-MODULE_DESCRIPTION("Softmac ST-Ericsson CW1200 common code");
+MODULE_AUTHOR("Angelo Compagnucci <angelo.compagnucci@gmail.com>");
+MODULE_DESCRIPTION("SigmaStar SSW101B USB Wi-Fi driver");
 MODULE_LICENSE("GPL");
-MODULE_ALIAS("ssw101b_core");
-
-/* Accept MAC address of the form macaddr=0x00,0x80,0xE1,0x30,0x40,0x50 */
-static u8 ssw101b_mac_template[ETH_ALEN] = {0x02, 0x80, 0xe1, 0x00, 0x00, 0x00};
-module_param_array_named(macaddr, ssw101b_mac_template, byte, NULL, 0444);
-MODULE_PARM_DESC(macaddr, "Override platform_data MAC address");
-
-static char *ssw101b_sdd_path;
-module_param(ssw101b_sdd_path, charp, 0644);
-MODULE_PARM_DESC(ssw101b_sdd_path, "Override platform_data SDD file");
-static int ssw101b_refclk;
-module_param(ssw101b_refclk, int, 0644);
-MODULE_PARM_DESC(ssw101b_refclk, "Override platform_data reference clock");
-
-int ssw101b_power_mode = wsm_power_mode_quiescent;
-module_param(ssw101b_power_mode, int, 0644);
-MODULE_PARM_DESC(ssw101b_power_mode, "WSM power mode.  0 == active, 1 == doze, 2 == quiescent (default)");
 
 #define RATETAB_ENT(_rate, _rateid, _flags)		\
 	{						\
@@ -90,8 +72,6 @@ static struct ieee80211_rate ssw101b_mcs_rates[] = {
 	RATETAB_ENT(650, 21, IEEE80211_TX_RC_MCS),
 };
 
-#define ssw101b_a_rates		(ssw101b_rates + 4)
-#define ssw101b_a_rates_size	(ARRAY_SIZE(ssw101b_rates) - 4)
 #define ssw101b_g_rates		(ssw101b_rates + 0)
 #define ssw101b_g_rates_size	(ARRAY_SIZE(ssw101b_rates))
 #define ssw101b_n_rates		(ssw101b_mcs_rates)
@@ -101,15 +81,6 @@ static struct ieee80211_rate ssw101b_mcs_rates[] = {
 #define CHAN2G(_channel, _freq, _flags) {			\
 	.band			= NL80211_BAND_2GHZ,		\
 	.center_freq		= (_freq),			\
-	.hw_value		= (_channel),			\
-	.flags			= (_flags),			\
-	.max_antenna_gain	= 0,				\
-	.max_power		= 30,				\
-}
-
-#define CHAN5G(_channel, _flags) {				\
-	.band			= NL80211_BAND_5GHZ,		\
-	.center_freq	= 5000 + (5 * (_channel)),		\
 	.hw_value		= (_channel),			\
 	.flags			= (_flags),			\
 	.max_antenna_gain	= 0,				\
@@ -133,53 +104,11 @@ static struct ieee80211_channel ssw101b_2ghz_chantable[] = {
 	CHAN2G(14, 2484, 0),
 };
 
-static struct ieee80211_channel ssw101b_5ghz_chantable[] = {
-	CHAN5G(34, 0),		CHAN5G(36, 0),
-	CHAN5G(38, 0),		CHAN5G(40, 0),
-	CHAN5G(42, 0),		CHAN5G(44, 0),
-	CHAN5G(46, 0),		CHAN5G(48, 0),
-	CHAN5G(52, 0),		CHAN5G(56, 0),
-	CHAN5G(60, 0),		CHAN5G(64, 0),
-	CHAN5G(100, 0),		CHAN5G(104, 0),
-	CHAN5G(108, 0),		CHAN5G(112, 0),
-	CHAN5G(116, 0),		CHAN5G(120, 0),
-	CHAN5G(124, 0),		CHAN5G(128, 0),
-	CHAN5G(132, 0),		CHAN5G(136, 0),
-	CHAN5G(140, 0),		CHAN5G(149, 0),
-	CHAN5G(153, 0),		CHAN5G(157, 0),
-	CHAN5G(161, 0),		CHAN5G(165, 0),
-	CHAN5G(184, 0),		CHAN5G(188, 0),
-	CHAN5G(192, 0),		CHAN5G(196, 0),
-	CHAN5G(200, 0),		CHAN5G(204, 0),
-	CHAN5G(208, 0),		CHAN5G(212, 0),
-	CHAN5G(216, 0),
-};
-
 static struct ieee80211_supported_band ssw101b_band_2ghz = {
 	.channels = ssw101b_2ghz_chantable,
 	.n_channels = ARRAY_SIZE(ssw101b_2ghz_chantable),
 	.bitrates = ssw101b_g_rates,
 	.n_bitrates = ssw101b_g_rates_size,
-	.ht_cap = {
-		.cap = IEEE80211_HT_CAP_GRN_FLD |
-			(1 << IEEE80211_HT_CAP_RX_STBC_SHIFT) |
-			IEEE80211_HT_CAP_MAX_AMSDU,
-		.ht_supported = 1,
-		.ampdu_factor = IEEE80211_HT_MAX_AMPDU_8K,
-		.ampdu_density = IEEE80211_HT_MPDU_DENSITY_NONE,
-		.mcs = {
-			.rx_mask[0] = 0xFF,
-			.rx_highest = __cpu_to_le16(0x41),
-			.tx_params = IEEE80211_HT_MCS_TX_DEFINED,
-		},
-	},
-};
-
-static struct ieee80211_supported_band ssw101b_band_5ghz = {
-	.channels = ssw101b_5ghz_chantable,
-	.n_channels = ARRAY_SIZE(ssw101b_5ghz_chantable),
-	.bitrates = ssw101b_a_rates,
-	.n_bitrates = ssw101b_a_rates_size,
 	.ht_cap = {
 		.cap = IEEE80211_HT_CAP_GRN_FLD |
 			(1 << IEEE80211_HT_CAP_RX_STBC_SHIFT) |
@@ -229,10 +158,6 @@ static const struct ieee80211_ops ssw101b_ops = {
 	.get_stats		= ssw101b_get_stats,
 	.ampdu_action		= ssw101b_ampdu_action,
 	.flush			= ssw101b_flush,
-#ifdef CONFIG_PM
-	.suspend		= ssw101b_wow_suspend,
-	.resume			= ssw101b_wow_resume,
-#endif
 	/* Intentionally not offloaded:					*/
 	/*.channel_switch	= ssw101b_channel_switch,		*/
 	/*.remain_on_channel	= ssw101b_remain_on_channel,		*/
@@ -246,16 +171,7 @@ module_param(ssw101b_ba_tx_tids, int, 0644);
 MODULE_PARM_DESC(ssw101b_ba_rx_tids, "Block ACK RX TIDs");
 MODULE_PARM_DESC(ssw101b_ba_tx_tids, "Block ACK TX TIDs");
 
-#ifdef CONFIG_PM
-static const struct wiphy_wowlan_support ssw101b_wowlan_support = {
-	/* Support only for limited wowlan functionalities */
-	.flags = WIPHY_WOWLAN_ANY | WIPHY_WOWLAN_DISCONNECT,
-};
-#endif
-
-
-static struct ieee80211_hw *ssw101b_init_common(const u8 *macaddr,
-						const bool have_5ghz)
+static struct ieee80211_hw *ssw101b_init_common(void)
 {
 	int i, band;
 	struct ieee80211_hw *hw;
@@ -267,7 +183,6 @@ static struct ieee80211_hw *ssw101b_init_common(const u8 *macaddr,
 
 	priv = hw->priv;
 	priv->hw = hw;
-	priv->hw_type = -1;
 	priv->mode = NL80211_IFTYPE_UNSPECIFIED;
 	priv->rates = ssw101b_rates; /* TODO: fetch from FW */
 	priv->mcs_rates = ssw101b_n_rates;
@@ -296,10 +211,6 @@ static struct ieee80211_hw *ssw101b_init_common(const u8 *macaddr,
 					  BIT(NL80211_IFTYPE_P2P_CLIENT) |
 					  BIT(NL80211_IFTYPE_P2P_GO);
 
-#ifdef CONFIG_PM
-	hw->wiphy->wowlan = &ssw101b_wowlan_support;
-#endif
-
 	hw->wiphy->flags |= WIPHY_FLAG_AP_UAPSD;
 
 	hw->queues = 4;
@@ -314,8 +225,6 @@ static struct ieee80211_hw *ssw101b_init_common(const u8 *macaddr,
 	hw->sta_data_size = sizeof(struct ssw101b_sta_priv);
 
 	hw->wiphy->bands[NL80211_BAND_2GHZ] = &ssw101b_band_2ghz;
-	if (have_5ghz)
-		hw->wiphy->bands[NL80211_BAND_5GHZ] = &ssw101b_band_5ghz;
 
 	/* Channel params have to be cleared before registering wiphy again */
 	for (band = 0; band < NUM_NL80211_BANDS; band++) {
@@ -332,18 +241,6 @@ static struct ieee80211_hw *ssw101b_init_common(const u8 *macaddr,
 	hw->wiphy->max_scan_ssids = 2;
 	hw->wiphy->max_scan_ie_len = IEEE80211_MAX_DATA_LEN;
 
-	if (macaddr)
-		SET_IEEE80211_PERM_ADDR(hw, (u8 *)macaddr);
-	else
-		SET_IEEE80211_PERM_ADDR(hw, ssw101b_mac_template);
-
-	/* Fix up mac address if necessary */
-	if (hw->wiphy->perm_addr[3] == 0 &&
-	    hw->wiphy->perm_addr[4] == 0 &&
-	    hw->wiphy->perm_addr[5] == 0) {
-		get_random_bytes(&hw->wiphy->perm_addr[3], 3);
-	}
-
 	mutex_init(&priv->wsm_cmd_mux);
 	mutex_init(&priv->conf_mutex);
 	priv->workqueue = create_singlethread_workqueue("ssw101b_wq");
@@ -356,8 +253,6 @@ static struct ieee80211_hw *ssw101b_init_common(const u8 *macaddr,
 	INIT_WORK(&priv->scan.work, ssw101b_scan_work);
 	INIT_DELAYED_WORK(&priv->scan.probe_work, ssw101b_probe_work);
 	INIT_DELAYED_WORK(&priv->scan.timeout, ssw101b_scan_timeout);
-	INIT_DELAYED_WORK(&priv->clear_recent_scan_work,
-			  ssw101b_clear_recent_scan_work);
 	INIT_DELAYED_WORK(&priv->join_timeout, ssw101b_join_timeout);
 	INIT_WORK(&priv->unjoin_work, ssw101b_unjoin_work);
 	INIT_WORK(&priv->join_complete_work, ssw101b_join_complete_work);
@@ -408,6 +303,7 @@ static struct ieee80211_hw *ssw101b_init_common(const u8 *macaddr,
 	init_waitqueue_head(&priv->wsm_cmd_wq);
 	init_waitqueue_head(&priv->wsm_startup_done);
 	init_waitqueue_head(&priv->ps_mode_switch_done);
+	skb_queue_head_init(&priv->rx_queue);
 	wsm_buf_init(&priv->wsm_cmd_buf);
 	spin_lock_init(&priv->wsm_cmd.lock);
 	priv->wsm_cmd.done = 1;
@@ -416,137 +312,61 @@ static struct ieee80211_hw *ssw101b_init_common(const u8 *macaddr,
 	return hw;
 }
 
-static int ssw101b_register_common(struct ieee80211_hw *dev)
-{
-	struct ssw101b_common *priv = dev->priv;
-	int err;
-
-#ifdef CONFIG_PM
-	err = ssw101b_pm_init(&priv->pm_state, priv);
-	if (err) {
-		pr_err("Cannot init PM. (%d).\n",
-		       err);
-		return err;
-	}
-#endif
-
-	err = ieee80211_register_hw(dev);
-	if (err) {
-		pr_err("Cannot register device (%d).\n",
-		       err);
-#ifdef CONFIG_PM
-		ssw101b_pm_deinit(&priv->pm_state);
-#endif
-		return err;
-	}
-
-	ssw101b_debug_init(priv);
-
-	pr_info("Registered as '%s'\n", wiphy_name(dev->wiphy));
-	return 0;
-}
-
 static void ssw101b_free_common(struct ieee80211_hw *dev)
-{
-	ieee80211_free_hw(dev);
-}
-
-static void ssw101b_unregister_common(struct ieee80211_hw *dev)
 {
 	struct ssw101b_common *priv = dev->priv;
 	int i;
 
-	ieee80211_unregister_hw(dev);
-
-	timer_delete_sync(&priv->mcast_timeout);
-	ssw101b_unregister_bh(priv);
-
-	ssw101b_debug_release(priv);
-
 	mutex_destroy(&priv->conf_mutex);
+	mutex_destroy(&priv->wsm_cmd_mux);
 
 	wsm_buf_deinit(&priv->wsm_cmd_buf);
 
 	destroy_workqueue(priv->workqueue);
-	priv->workqueue = NULL;
-
-	if (priv->sdd) {
-		release_firmware(priv->sdd);
-		priv->sdd = NULL;
-	}
 
 	for (i = 0; i < 4; ++i)
 		ssw101b_queue_deinit(&priv->tx_queue[i]);
 
 	ssw101b_queue_stats_deinit(&priv->tx_queue_stats);
-#ifdef CONFIG_PM
-	ssw101b_pm_deinit(&priv->pm_state);
-#endif
+
+	ieee80211_free_hw(dev);
 }
 
-/* Clock is in KHz */
-u32 ssw101b_dpll_from_clk(u16 clk_khz)
+/* The MAC address is in the efuse of the chip and the firmware reads it */
+static void ssw101b_read_mac_address(struct ssw101b_common *priv)
 {
-	switch (clk_khz) {
-	case 0x32C8: /* 13000 KHz */
-		return 0x1D89D241;
-	case 0x3E80: /* 16000 KHz */
-		return 0x000001E1;
-	case 0x41A0: /* 16800 KHz */
-		return 0x124931C1;
-	case 0x4B00: /* 19200 KHz */
-		return 0x00000191;
-	case 0x5DC0: /* 24000 KHz */
-		return 0x00000141;
-	case 0x6590: /* 26000 KHz */
-		return 0x0EC4F121;
-	case 0x8340: /* 33600 KHz */
-		return 0x092490E1;
-	case 0x9600: /* 38400 KHz */
-		return 0x100010C1;
-	case 0x9C40: /* 40000 KHz */
-		return 0x000000C1;
-	case 0xBB80: /* 48000 KHz */
-		return 0x000000A1;
-	case 0xCB20: /* 52000 KHz */
-		return 0x07627091;
-	default:
-		pr_err("Unknown Refclk freq (0x%04x), using 26000KHz\n",
-		       clk_khz);
-		return 0x0EC4F121;
+	u8 addr[ETH_ALEN] = {};
+	int ret;
+
+	ret = wsm_read_mib(priv, WSM_MIB_ID_MAC_ADDRESS_FROM_EFUSE, addr,
+			   sizeof(addr));
+	if (ret || !is_valid_ether_addr(addr)) {
+		eth_random_addr(addr);
+		dev_warn(priv->pdev,
+			 "no MAC address in the efuse, using random address %pM\n",
+			 addr);
 	}
+
+	SET_IEEE80211_PERM_ADDR(priv->hw, addr);
 }
 
-int ssw101b_core_probe(const struct hwbus_ops *hwbus_ops,
-		      struct hwbus_priv *hwbus,
-		      struct device *pdev,
-		      struct ssw101b_common **core,
-		      int ref_clk, const u8 *macaddr,
-		      const char *sdd_path, bool have_5ghz)
+int ssw101b_core_probe(struct ssw101b_usb *usb, struct device *pdev,
+		       struct ssw101b_common **core)
 {
-	int err = -EINVAL;
-	struct ieee80211_hw *dev;
-	struct ssw101b_common *priv;
 	struct wsm_operational_mode mode = {
-		.power_mode = ssw101b_power_mode,
+		.power_mode = wsm_power_mode_quiescent,
 		.disable_more_flag_usage = true,
 	};
+	struct ssw101b_common *priv;
+	struct ieee80211_hw *dev;
+	int err;
 
-	dev = ssw101b_init_common(macaddr, have_5ghz);
+	dev = ssw101b_init_common();
 	if (!dev)
-		goto err;
+		return -ENOMEM;
 
 	priv = dev->priv;
-	priv->hw_refclk = ref_clk;
-	if (ssw101b_refclk)
-		priv->hw_refclk = ssw101b_refclk;
-
-	priv->sdd_path = (char *)sdd_path;
-	if (ssw101b_sdd_path)
-		priv->sdd_path = ssw101b_sdd_path;
-
-	priv->hwbus_ops = hwbus_ops;
-	priv->hwbus_priv = hwbus;
+	priv->usb = usb;
 	priv->pdev = pdev;
 	SET_IEEE80211_DEV(priv->hw, pdev);
 
@@ -555,55 +375,65 @@ int ssw101b_core_probe(const struct hwbus_ops *hwbus_ops,
 
 	err = ssw101b_register_bh(priv);
 	if (err)
-		goto err1;
+		goto err_free;
 
 	err = ssw101b_load_firmware(priv);
 	if (err)
-		goto err2;
+		goto err_bh;
 
-	if (wait_event_interruptible_timeout(priv->wsm_startup_done,
-					     priv->firmware_ready,
-					     3*HZ) <= 0) {
-		/* TODO: Need to find how to reset device
-		   in QUEUE mode properly.
-		*/
-		pr_err("Timeout waiting on device startup\n");
+	if (wait_event_timeout(priv->wsm_startup_done, priv->firmware_ready,
+			       3 * HZ) <= 0) {
+		dev_err(pdev, "the firmware did not start\n");
 		err = -ETIMEDOUT;
-		goto err2;
+		goto err_stop;
 	}
 
-	/* Set low-power mode. */
-	wsm_set_operational_mode(priv, &mode);
-
-	/* Enable multi-TX confirmation */
-	wsm_use_multi_tx_conf(priv, true);
-
-	err = ssw101b_register_common(dev);
+	err = wsm_firmware_check(priv);
 	if (err)
-		goto err2;
+		goto err_stop;
 
-	return err;
+	/* Set low-power mode. */
+	err = wsm_set_operational_mode(priv, &mode);
+	if (err)
+		goto err_stop;
 
-err2:
+	ssw101b_read_mac_address(priv);
+
+	err = ieee80211_register_hw(dev);
+	if (err) {
+		dev_err(pdev, "cannot register the device: %d\n", err);
+		goto err_stop;
+	}
+
+	ssw101b_debug_init(priv);
+
+	return 0;
+
+err_stop:
+	ssw101b_stop_firmware(priv);
+err_bh:
 	ssw101b_unregister_bh(priv);
-err1:
+	ssw101b_usb_stop(priv);
+err_free:
 	ssw101b_free_common(dev);
-err:
 	*core = NULL;
 	return err;
 }
-EXPORT_SYMBOL_GPL(ssw101b_core_probe);
 
-void ssw101b_core_release(struct ssw101b_common *self)
+void ssw101b_core_release(struct ssw101b_common *priv, bool unplugged)
 {
-	/* Disable device interrupts */
-	self->hwbus_ops->lock(self->hwbus_priv);
-	__ssw101b_irq_enable(self, 0);
-	self->hwbus_ops->unlock(self->hwbus_priv);
+	/* Nobody answers any more: do not wait for the device */
+	if (unplugged)
+		priv->bh_error = 1;
 
-	/* And then clean up */
-	ssw101b_unregister_common(self->hw);
-	ssw101b_free_common(self->hw);
-	return;
+	ssw101b_debug_release(priv);
+	ieee80211_unregister_hw(priv->hw);
+
+	timer_delete_sync(&priv->mcast_timeout);
+	ssw101b_unregister_bh(priv);
+	if (!unplugged)
+		ssw101b_stop_firmware(priv);
+	ssw101b_usb_stop(priv);
+
+	ssw101b_free_common(priv->hw);
 }
-EXPORT_SYMBOL_GPL(ssw101b_core_release);

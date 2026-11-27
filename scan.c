@@ -10,7 +10,6 @@
 #include "ssw101b.h"
 #include "scan.h"
 #include "sta.h"
-#include "pm.h"
 
 static void ssw101b_scan_restart_delayed(struct ssw101b_common *priv);
 
@@ -33,10 +32,7 @@ static int ssw101b_scan_start(struct ssw101b_common *priv, struct wsm_scan *scan
 	for (i = 0; i < scan->num_channels; ++i)
 		tmo += scan->ch[i].max_chan_time + 10;
 
-	cancel_delayed_work_sync(&priv->clear_recent_scan_work);
 	atomic_set(&priv->scan.in_progress, 1);
-	atomic_set(&priv->recent_scan, 1);
-	ssw101b_pm_stay_awake(&priv->pm_state, msecs_to_jiffies(tmo));
 	queue_delayed_work(priv->workqueue, &priv->scan.timeout,
 			   msecs_to_jiffies(tmo));
 	ret = wsm_scan(priv, scan);
@@ -283,7 +279,6 @@ static void ssw101b_scan_restart_delayed(struct ssw101b_common *priv)
 
 static void ssw101b_scan_complete(struct ssw101b_common *priv)
 {
-	queue_delayed_work(priv->workqueue, &priv->clear_recent_scan_work, HZ);
 	if (priv->scan.direct_probe) {
 		wiphy_dbg(priv->hw->wiphy, "[SCAN] Direct probe complete.\n");
 		ssw101b_scan_restart_delayed(priv);
@@ -319,14 +314,6 @@ void ssw101b_scan_complete_cb(struct ssw101b_common *priv,
 		priv->scan.status = 1;
 		queue_delayed_work(priv->workqueue, &priv->scan.timeout, 0);
 	}
-}
-
-void ssw101b_clear_recent_scan_work(struct work_struct *work)
-{
-	struct ssw101b_common *priv =
-		container_of(work, struct ssw101b_common,
-			     clear_recent_scan_work.work);
-	atomic_xchg(&priv->recent_scan, 0);
 }
 
 void ssw101b_scan_timeout(struct work_struct *work)
