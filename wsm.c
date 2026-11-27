@@ -1166,13 +1166,14 @@ static int wsm_cmd_send(struct ssw101b_common *priv,
 			/* Return ok to help system cleanup */
 			ret = 0;
 		} else {
-			pr_err("CMD req (0x%04x) stuck in firmware, killing BH\n", priv->wsm_cmd.cmd);
-			print_hex_dump_bytes("REQDUMP: ", DUMP_PREFIX_NONE,
-					     buf->begin, buf_len);
-			pr_err("Outstanding outgoing frames:  %d\n", priv->hw_bufs_used);
+			dev_err(priv->pdev,
+				"no answer to request 0x%04x, %d messages outstanding\n",
+				cmd, priv->hw_bufs_used);
 
-			/* Kill BH thread to report the error to the top layer. */
-			atomic_inc(&priv->bh_term);
+			/* Stop the BH thread: the device is lost and later
+			 * requests fail at once.
+			 */
+			priv->bh_error = 1;
 			wake_up(&priv->bh_wq);
 			ret = -ETIMEDOUT;
 		}
@@ -1425,18 +1426,10 @@ int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 		case 0x041C: /* map_link */
 			WARN_ON(wsm_arg != NULL);
 			ret = wsm_generic_confirm(priv, wsm_arg, &wsm_buf);
-			if (ret) {
+			if (ret)
 				wiphy_warn(priv->hw->wiphy,
-					   "wsm_generic_confirm failed for request 0x%04x.\n",
+					   "the device refused request 0x%04x\n",
 					   id & ~0x0400);
-
-				/* often 0x407 and 0x410 occur, this means we're dead.. */
-				if (priv->join_status >= SSW101B_JOIN_STATUS_JOINING) {
-					wsm_lock_tx(priv);
-					if (queue_work(priv->workqueue, &priv->unjoin_work) <= 0)
-						wsm_unlock_tx(priv);
-				}
-			}
 			break;
 		default:
 			wiphy_warn(priv->hw->wiphy,
