@@ -18,7 +18,6 @@
 static const char * const ssw101b_debug_join_status[] = {
 	"passive",
 	"monitor",
-	"station (joining)",
 	"station (not authenticated yet)",
 	"station",
 	"adhoc",
@@ -121,10 +120,8 @@ static int ssw101b_status_show(struct seq_file *seq, void *v)
 	seq_printf(seq, "Join state: %s\n",
 		   ssw101b_debug_join_status[priv->join_status]);
 	if (priv->channel)
-		seq_printf(seq, "Channel:    %d%s\n",
-			   priv->channel->hw_value,
-			   priv->channel_switch_in_progress ?
-			   " (switching)" : "");
+		seq_printf(seq, "Channel:    %d\n",
+			   priv->channel->hw_value);
 	if (priv->rx_filter.promiscuous)
 		seq_puts(seq,   "Filter:     promisc\n");
 	else if (priv->rx_filter.fcs)

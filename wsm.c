@@ -630,33 +630,6 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_switch_channel(struct ssw101b_common *priv,
-			const struct wsm_switch_channel *arg)
-{
-	int ret;
-	struct wsm_buf *buf = &priv->wsm_cmd_buf;
-
-	wsm_cmd_lock(priv);
-
-	WSM_PUT8(buf, arg->mode);
-	WSM_PUT8(buf, arg->switch_count);
-	WSM_PUT16(buf, arg->channel_number);
-
-	priv->channel_switch_in_progress = 1;
-
-	ret = wsm_cmd_send(priv, buf, NULL,
-			   WSM_SWITCH_CHANNEL_REQ_ID, WSM_CMD_TIMEOUT);
-	if (ret)
-		priv->channel_switch_in_progress = 0;
-
-	wsm_cmd_unlock(priv);
-	return ret;
-
-nomem:
-	wsm_cmd_unlock(priv);
-	return -ENOMEM;
-}
-
 /* ******************************************************************** */
 
 int wsm_set_pm(struct ssw101b_common *priv, const struct wsm_set_pm *arg)
@@ -741,29 +714,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_start_find(struct ssw101b_common *priv)
-{
-	int ret;
-	struct wsm_buf *buf = &priv->wsm_cmd_buf;
-
-	wsm_cmd_lock(priv);
-	ret = wsm_cmd_send(priv, buf, NULL, 0x0019, WSM_CMD_TIMEOUT);
-	wsm_cmd_unlock(priv);
-	return ret;
-}
-
 /* ******************************************************************** */
-
-int wsm_stop_find(struct ssw101b_common *priv)
-{
-	int ret;
-	struct wsm_buf *buf = &priv->wsm_cmd_buf;
-
-	wsm_cmd_lock(priv);
-	ret = wsm_cmd_send(priv, buf, NULL, 0x001A, WSM_CMD_TIMEOUT);
-	wsm_cmd_unlock(priv);
-	return ret;
-}
 
 /* ******************************************************************** */
 
@@ -981,22 +932,6 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_channel_switch_indication(struct ssw101b_common *priv,
-					 struct wsm_buf *buf)
-{
-	WARN_ON(WSM_GET32(buf));
-
-	priv->channel_switch_in_progress = 0;
-	wake_up(&priv->channel_switch_done);
-
-	wsm_unlock_tx(priv);
-
-	return 0;
-
-underflow:
-	return -EINVAL;
-}
-
 static int wsm_set_pm_indication(struct ssw101b_common *priv,
 				 struct wsm_buf *buf)
 {
@@ -1036,27 +971,6 @@ static int wsm_scan_complete_indication(struct ssw101b_common *priv,
 
 underflow:
 	return -EINVAL;
-}
-
-static int wsm_join_complete_indication(struct ssw101b_common *priv,
-					struct wsm_buf *buf)
-{
-	struct wsm_join_complete arg;
-	arg.status = WSM_GET32(buf);
-	pr_debug("[WSM] Join complete indication, status: %d\n", arg.status);
-	ssw101b_join_complete_cb(priv, &arg);
-
-	return 0;
-
-underflow:
-	return -EINVAL;
-}
-
-static int wsm_find_complete_indication(struct ssw101b_common *priv,
-					struct wsm_buf *buf)
-{
-	pr_warn("Implement find_complete_indication\n");
-	return 0;
 }
 
 static int wsm_ba_timeout_indication(struct ssw101b_common *priv,
@@ -1417,11 +1331,8 @@ int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 		case WSM_SET_BSS_PARAMS_RESP_ID:
 		case 0x0412: /* set_tx_queue_params */
 		case WSM_EDCA_PARAMS_RESP_ID:
-		case WSM_SWITCH_CHANNEL_RESP_ID:
 		case WSM_START_RESP_ID:
 		case WSM_BEACON_TRANSMIT_RESP_ID:
-		case 0x0419: /* start_find */
-		case 0x041A: /* stop_find */
 		case 0x041B: /* update_ie */
 		case 0x041C: /* map_link */
 			WARN_ON(wsm_arg != NULL);
@@ -1466,18 +1377,9 @@ int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 		case 0x0809:
 			ret = wsm_set_pm_indication(priv, &wsm_buf);
 			break;
-		case 0x080A:
-			ret = wsm_channel_switch_indication(priv, &wsm_buf);
-			break;
-		case 0x080B:
-			ret = wsm_find_complete_indication(priv, &wsm_buf);
-			break;
 		case 0x080C:
 			ret = wsm_suspend_resume_indication(priv,
 					link_id, &wsm_buf);
-			break;
-		case 0x080F:
-			ret = wsm_join_complete_indication(priv, &wsm_buf);
 			break;
 		default:
 			pr_warn("Unrecognised WSM ID %04x\n", id);

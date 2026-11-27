@@ -336,7 +336,6 @@ struct ssw101b_common;
 /* Issue immediate join confirmation and use
  * join complete to notify about completion
  */
-#define WSM_JOIN_FLAGS_FORCE_WITH_COMPLETE_IND BIT(5)
 
 /* Key types */
 #define WSM_KEY_TYPE_WEP_DEFAULT	(0)
@@ -1006,11 +1005,6 @@ struct wsm_join_cnf {
 
 int wsm_join(struct ssw101b_common *priv, struct wsm_join *arg);
 
-/* 3.24 */
-struct wsm_join_complete {
-	/* WSM_STATUS_... */
-	u32 status;
-};
 
 /* 3.25 */
 #define WSM_SET_PM_REQ_ID 0x0010
@@ -1200,33 +1194,8 @@ struct wsm_edca_params {
 int wsm_set_edca_params(struct ssw101b_common *priv,
 			const struct wsm_edca_params *arg);
 
-int wsm_set_uapsd_param(struct ssw101b_common *priv,
-			const struct wsm_edca_params *arg);
-
 /* 3.38 */
 /* Set-System info. Skipped for now. Irrelevent. */
-
-/* 3.40 */
-#define WSM_SWITCH_CHANNEL_REQ_ID 0x0016
-#define WSM_SWITCH_CHANNEL_RESP_ID 0x0416
-
-struct wsm_switch_channel {
-	/* 1 - means the STA shall not transmit any further */
-	/* frames until the channel switch has completed */
-	u8 mode;
-
-	/* Number of TBTTs until channel switch occurs. */
-	/* 0 - indicates switch shall occur at any time */
-	/* 1 - occurs immediately before the next TBTT */
-	u8 switch_count;
-
-	/* The new channel number to switch to. */
-	/* Note this is defined as per section 2.7. */
-	u16 channel_number;
-};
-
-int wsm_switch_channel(struct ssw101b_common *priv,
-		       const struct wsm_switch_channel *arg);
 
 #define WSM_START_REQ_ID 0x0017
 #define WSM_START_RESP_ID 0x0417
@@ -1284,10 +1253,6 @@ struct wsm_beacon_transmit {
 
 int wsm_beacon_transmit(struct ssw101b_common *priv,
 			const struct wsm_beacon_transmit *arg);
-
-int wsm_start_find(struct ssw101b_common *priv);
-
-int wsm_stop_find(struct ssw101b_common *priv);
 
 struct wsm_suspend_resume {
 	/* See 3.52 */
@@ -1399,11 +1364,6 @@ static inline int wsm_get_counters_table(struct ssw101b_common *priv,
 {
 	return wsm_read_mib(priv, WSM_MIB_ID_COUNTERS_TABLE,
 			    arg, sizeof(*arg));
-}
-
-static inline int wsm_get_station_id(struct ssw101b_common *priv, u8 *mac)
-{
-	return wsm_read_mib(priv, WSM_MIB_ID_DOT11_STATION_ID, mac, ETH_ALEN);
 }
 
 struct wsm_rx_filter {
@@ -1604,14 +1564,6 @@ struct wsm_set_tx_rate_retry_policy {
 	struct wsm_tx_rate_retry_policy tbl[8];
 } __packed;
 
-static inline int wsm_set_tx_rate_retry_policy(struct ssw101b_common *priv,
-				struct wsm_set_tx_rate_retry_policy *arg)
-{
-	size_t size = 4 + arg->num * sizeof(struct wsm_tx_rate_retry_policy);
-	return wsm_write_mib(priv, WSM_MIB_ID_SET_TX_RATE_RETRY_POLICY, arg,
-			     size);
-}
-
 /* 4.32 SetEtherTypeDataFrameFilter */
 struct wsm_ether_type_filter_hdr {
 	u8 num;		/* Up to WSM_MAX_FILTER_ELEMENTS */
@@ -1624,15 +1576,6 @@ struct wsm_ether_type_filter {
 	__le16 type;	/* Type of ethernet frame */
 } __packed;
 
-static inline int wsm_set_ether_type_filter(struct ssw101b_common *priv,
-				struct wsm_ether_type_filter_hdr *arg)
-{
-	size_t size = sizeof(struct wsm_ether_type_filter_hdr) +
-		arg->num * sizeof(struct wsm_ether_type_filter);
-	return wsm_write_mib(priv, WSM_MIB_ID_SET_ETHERTYPE_DATAFRAME_FILTER,
-		arg, size);
-}
-
 /* 4.33 SetUDPPortDataFrameFilter */
 struct wsm_udp_port_filter_hdr {
 	u8 num;		/* Up to WSM_MAX_FILTER_ELEMENTS */
@@ -1644,15 +1587,6 @@ struct wsm_udp_port_filter {
 	u8 type;		/* WSM_FILTER_PORT_TYPE_XXX */
 	__le16 port;		/* Port number */
 } __packed;
-
-static inline int wsm_set_udp_port_filter(struct ssw101b_common *priv,
-				struct wsm_udp_port_filter_hdr *arg)
-{
-	size_t size = sizeof(struct wsm_udp_port_filter_hdr) +
-		arg->num * sizeof(struct wsm_udp_port_filter);
-	return wsm_write_mib(priv, WSM_MIB_ID_SET_UDPPORT_DATAFRAME_FILTER,
-		arg, size);
-}
 
 /* Undocumented MIBs: */
 /* 4.35 P2PDeviceInfo */
@@ -1796,23 +1730,7 @@ static inline int wsm_set_p2p_ps_modeinfo(struct ssw101b_common *priv,
 			     mi, sizeof(*mi));
 }
 
-static inline int wsm_get_p2p_ps_modeinfo(struct ssw101b_common *priv,
-					  struct wsm_p2p_ps_modeinfo *mi)
-{
-	return wsm_read_mib(priv, WSM_MIB_ID_P2P_PS_MODE_INFO,
-			    mi, sizeof(*mi));
-}
-
 /* UseMultiTxConfMessage */
-
-static inline int wsm_use_multi_tx_conf(struct ssw101b_common *priv,
-					bool enabled)
-{
-	__le32 arg = enabled ? __cpu_to_le32(1) : 0;
-
-	return wsm_write_mib(priv, WSM_MIB_USE_MULTI_TX_CONF,
-			&arg, sizeof(arg));
-}
 
 
 /* 4.26 SetUpasdInformation */
@@ -1836,13 +1754,6 @@ struct wsm_override_internal_txrate {
 	u8 nonErpInternalTxRate;
 	u8 reserved[2];
 } __packed;
-
-static inline int wsm_set_override_internal_txrate(struct ssw101b_common *priv,
-				     struct wsm_override_internal_txrate *arg)
-{
-	return wsm_write_mib(priv, WSM_MIB_ID_OVERRIDE_INTERNAL_TX_RATE,
-				arg, sizeof(*arg));
-}
 
 /* ******************************************************************** */
 /* WSM TX port control							*/
@@ -1896,14 +1807,6 @@ void wsm_cmd_complete(struct ssw101b_common *priv, int ret);
 /* Queue mapping: WSM <---> linux					*/
 /* Linux: VO VI BE BK							*/
 /* WSM:   BE BK VI VO							*/
-
-static inline u8 wsm_queue_id_to_linux(u8 queue_id)
-{
-	static const u8 queue_mapping[] = {
-		2, 3, 1, 0
-	};
-	return queue_mapping[queue_id];
-}
 
 static inline u8 wsm_queue_id_to_wsm(u8 queue_id)
 {

@@ -50,9 +50,6 @@ int ssw101b_set_pm(struct ssw101b_common *priv, const struct wsm_set_pm *arg);
 /* ******************************************************************** */
 /* WSM callbacks							*/
 
-void ssw101b_join_complete_cb(struct ssw101b_common *priv,
-				struct wsm_join_complete *arg);
-
 /* ******************************************************************** */
 /* WSM events								*/
 
@@ -60,9 +57,6 @@ void ssw101b_free_event_queue(struct ssw101b_common *priv);
 void ssw101b_event_handler(struct work_struct *work);
 void ssw101b_bss_loss_work(struct work_struct *work);
 void ssw101b_bss_params_work(struct work_struct *work);
-void ssw101b_keep_alive_work(struct work_struct *work);
-void ssw101b_tx_failure_work(struct work_struct *work);
-
 void __ssw101b_cqm_bssloss_sm(struct ssw101b_common *priv, int init, int good,
 			     int bad);
 static inline void ssw101b_cqm_bssloss_sm(struct ssw101b_common *priv,
@@ -77,9 +71,7 @@ static inline void ssw101b_cqm_bssloss_sm(struct ssw101b_common *priv,
 /* Internal API								*/
 
 int ssw101b_setup_mac(struct ssw101b_common *priv);
-void ssw101b_join_timeout(struct work_struct *work);
 void ssw101b_unjoin_work(struct work_struct *work);
-void ssw101b_join_complete_work(struct work_struct *work);
 void ssw101b_wep_key_work(struct work_struct *work);
 void ssw101b_update_listening(struct ssw101b_common *priv, bool enabled);
 void ssw101b_update_filtering(struct ssw101b_common *priv);
@@ -89,9 +81,6 @@ int ssw101b_enable_listening(struct ssw101b_common *priv);
 int ssw101b_disable_listening(struct ssw101b_common *priv);
 int ssw101b_set_uapsd_param(struct ssw101b_common *priv,
 				const struct wsm_edca_params *arg);
-void ssw101b_ba_work(struct work_struct *work);
-void ssw101b_ba_timer(unsigned long arg);
-
 /* AP stuffs */
 int ssw101b_set_tim(struct ieee80211_hw *dev, struct ieee80211_sta *sta,
 		   bool set);

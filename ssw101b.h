@@ -44,8 +44,6 @@ struct task_struct;
 #define SSW101B_BLOCK_ACK_HIST		(3)
 #define SSW101B_BLOCK_ACK_INTERVAL	(1 * HZ / SSW101B_BLOCK_ACK_HIST)
 
-#define SSW101B_JOIN_TIMEOUT		(1 * HZ)
-#define SSW101B_AUTH_TIMEOUT		(5 * HZ)
 
 /* Counters shown in debugfs */
 struct ssw101b_debug_priv {
@@ -75,7 +73,6 @@ struct ssw101b_ht_info {
 enum ssw101b_join_status {
 	SSW101B_JOIN_STATUS_PASSIVE = 0,
 	SSW101B_JOIN_STATUS_MONITOR,
-	SSW101B_JOIN_STATUS_JOINING,
 	SSW101B_JOIN_STATUS_PRE_STA,
 	SSW101B_JOIN_STATUS_STA,
 	SSW101B_JOIN_STATUS_IBSS,
@@ -134,7 +131,6 @@ struct ssw101b_common {
 
 	/* BBP/MAC state */
 	struct ieee80211_rate		*rates;
-	struct ieee80211_rate		*mcs_rates;
 	struct ieee80211_channel	*channel;
 	struct wsm_edca_params		edca;
 	struct wsm_tx_queue_params	tx_queue_params;
@@ -147,8 +143,6 @@ struct ssw101b_common {
 	unsigned			cqm_rssi_hyst;
 	bool				cqm_use_rssi;
 	int				cqm_beacon_loss_count;
-	int				channel_switch_in_progress;
-	wait_queue_head_t		channel_switch_done;
 	u8				long_frame_max_tx_count;
 	u8				short_frame_max_tx_count;
 	int				mode;
@@ -211,9 +205,7 @@ struct ssw101b_common {
 	enum ssw101b_join_status	join_status;
 	u32			pending_frame_id;
 	bool			join_pending;
-	struct delayed_work	join_timeout;
 	struct work_struct	unjoin_work;
-	struct work_struct	join_complete_work;
 	int			join_complete_status;
 	int			join_dtim_period;
 	bool			delayed_unjoin;

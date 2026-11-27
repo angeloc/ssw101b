@@ -48,8 +48,6 @@ void ssw101b_rx_cb(struct ssw101b_common *priv,
 /* ******************************************************************** */
 /* Timeout								*/
 
-void ssw101b_tx_timeout(struct work_struct *work);
-
 /* ******************************************************************** */
 /* Security								*/
 int ssw101b_alloc_key(struct ssw101b_common *priv);

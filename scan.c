@@ -20,7 +20,6 @@ static int ssw101b_scan_start(struct ssw101b_common *priv, struct wsm_scan *scan
 
 	switch (priv->join_status) {
 	case SSW101B_JOIN_STATUS_PRE_STA:
-	case SSW101B_JOIN_STATUS_JOINING:
 		return -EBUSY;
 	default:
 		break;
@@ -131,15 +130,6 @@ void ssw101b_scan_work(struct work_struct *work)
 	bool first_run = (priv->scan.begin == priv->scan.curr &&
 			  priv->scan.begin != priv->scan.end);
 	int i;
-
-	if (first_run) {
-		/* Firmware gets crazy if scan request is sent
-		 * when STA is joined but not yet associated.
-		 * Force unjoin in this case.
-		 */
-		if (cancel_delayed_work_sync(&priv->join_timeout) > 0)
-			ssw101b_join_timeout(&priv->join_timeout.work);
-	}
 
 	mutex_lock(&priv->conf_mutex);
 

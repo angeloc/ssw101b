@@ -61,23 +61,6 @@ static struct ieee80211_rate ssw101b_rates[] = {
 	RATETAB_ENT(540, 13, 0),
 };
 
-static struct ieee80211_rate ssw101b_mcs_rates[] = {
-	RATETAB_ENT(65,  14, IEEE80211_TX_RC_MCS),
-	RATETAB_ENT(130, 15, IEEE80211_TX_RC_MCS),
-	RATETAB_ENT(195, 16, IEEE80211_TX_RC_MCS),
-	RATETAB_ENT(260, 17, IEEE80211_TX_RC_MCS),
-	RATETAB_ENT(390, 18, IEEE80211_TX_RC_MCS),
-	RATETAB_ENT(520, 19, IEEE80211_TX_RC_MCS),
-	RATETAB_ENT(585, 20, IEEE80211_TX_RC_MCS),
-	RATETAB_ENT(650, 21, IEEE80211_TX_RC_MCS),
-};
-
-#define ssw101b_g_rates		(ssw101b_rates + 0)
-#define ssw101b_g_rates_size	(ARRAY_SIZE(ssw101b_rates))
-#define ssw101b_n_rates		(ssw101b_mcs_rates)
-#define ssw101b_n_rates_size	(ARRAY_SIZE(ssw101b_mcs_rates))
-
-
 #define CHAN2G(_channel, _freq, _flags) {			\
 	.band			= NL80211_BAND_2GHZ,		\
 	.center_freq		= (_freq),			\
@@ -107,8 +90,8 @@ static struct ieee80211_channel ssw101b_2ghz_chantable[] = {
 static struct ieee80211_supported_band ssw101b_band_2ghz = {
 	.channels = ssw101b_2ghz_chantable,
 	.n_channels = ARRAY_SIZE(ssw101b_2ghz_chantable),
-	.bitrates = ssw101b_g_rates,
-	.n_bitrates = ssw101b_g_rates_size,
+	.bitrates = ssw101b_rates,
+	.n_bitrates = ARRAY_SIZE(ssw101b_rates),
 	.ht_cap = {
 		.cap = IEEE80211_HT_CAP_GRN_FLD |
 			(1 << IEEE80211_HT_CAP_RX_STBC_SHIFT) |
@@ -158,10 +141,6 @@ static const struct ieee80211_ops ssw101b_ops = {
 	.get_stats		= ssw101b_get_stats,
 	.ampdu_action		= ssw101b_ampdu_action,
 	.flush			= ssw101b_flush,
-	/* Intentionally not offloaded:					*/
-	/*.channel_switch	= ssw101b_channel_switch,		*/
-	/*.remain_on_channel	= ssw101b_remain_on_channel,		*/
-	/*.cancel_remain_on_channel = ssw101b_cancel_remain_on_channel,	*/
 };
 
 static int ssw101b_ba_rx_tids = -1;
@@ -185,7 +164,6 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 	priv->hw = hw;
 	priv->mode = NL80211_IFTYPE_UNSPECIFIED;
 	priv->rates = ssw101b_rates; /* TODO: fetch from FW */
-	priv->mcs_rates = ssw101b_n_rates;
 	if (ssw101b_ba_rx_tids != -1)
 		priv->ba_rx_tid_mask = ssw101b_ba_rx_tids;
 	else
@@ -253,9 +231,7 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 	INIT_WORK(&priv->scan.work, ssw101b_scan_work);
 	INIT_DELAYED_WORK(&priv->scan.probe_work, ssw101b_probe_work);
 	INIT_DELAYED_WORK(&priv->scan.timeout, ssw101b_scan_timeout);
-	INIT_DELAYED_WORK(&priv->join_timeout, ssw101b_join_timeout);
 	INIT_WORK(&priv->unjoin_work, ssw101b_unjoin_work);
-	INIT_WORK(&priv->join_complete_work, ssw101b_join_complete_work);
 	INIT_WORK(&priv->wep_key_work, ssw101b_wep_key_work);
 	spin_lock_init(&priv->event_queue_lock);
 	INIT_LIST_HEAD(&priv->event_queue);
@@ -298,7 +274,6 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 		}
 	}
 
-	init_waitqueue_head(&priv->channel_switch_done);
 	init_waitqueue_head(&priv->wsm_cmd_wq);
 	init_waitqueue_head(&priv->wsm_startup_done);
 	init_waitqueue_head(&priv->ps_mode_switch_done);

@@ -105,7 +105,6 @@ void ssw101b_stop(struct ieee80211_hw *dev, bool suspend)
 
 	cancel_delayed_work_sync(&priv->scan.probe_work);
 	cancel_delayed_work_sync(&priv->scan.timeout);
-	cancel_delayed_work_sync(&priv->join_timeout);
 	ssw101b_cqm_bssloss_sm(priv, 0, 0, 0);
 	cancel_work_sync(&priv->unjoin_work);
 	cancel_delayed_work_sync(&priv->link_id_gc_work);
@@ -252,7 +251,6 @@ void ssw101b_remove_interface(struct ieee80211_hw *dev,
 
 	mutex_lock(&priv->conf_mutex);
 	switch (priv->join_status) {
-	case SSW101B_JOIN_STATUS_JOINING:
 	case SSW101B_JOIN_STATUS_PRE_STA:
 	case SSW101B_JOIN_STATUS_STA:
 	case SSW101B_JOIN_STATUS_IBSS:
@@ -1083,27 +1081,6 @@ static void ssw101b_join_complete(struct ssw101b_common *priv)
 	wsm_unlock_tx(priv); /* Clearing the lock held before do_join() */
 }
 
-void ssw101b_join_complete_work(struct work_struct *work)
-{
-	struct ssw101b_common *priv =
-		container_of(work, struct ssw101b_common, join_complete_work);
-	mutex_lock(&priv->conf_mutex);
-	ssw101b_join_complete(priv);
-	mutex_unlock(&priv->conf_mutex);
-}
-
-void ssw101b_join_complete_cb(struct ssw101b_common *priv,
-			     struct wsm_join_complete *arg)
-{
-	pr_debug("[STA] ssw101b_join_complete_cb called, status=%d.\n",
-		 arg->status);
-
-	if (cancel_delayed_work(&priv->join_timeout)) {
-		priv->join_complete_status = arg->status;
-		queue_work(priv->workqueue, &priv->join_complete_work);
-	}
-}
-
 /* MUST be called with tx_lock held!  It will be unlocked for us. */
 static void ssw101b_do_join(struct ssw101b_common *priv)
 {
@@ -1120,11 +1097,6 @@ static void ssw101b_do_join(struct ssw101b_common *priv)
 		.basic_rate_set = ssw101b_rate_mask_to_wsm(priv,
 							  conf->basic_rates),
 	};
-	if (delayed_work_pending(&priv->join_timeout)) {
-		pr_warn("[STA] - Join request already pending, skipping..\n");
-		wsm_unlock_tx(priv);
-		return;
-	}
 
 	if (priv->join_status)
 		ssw101b_do_unjoin(priv);
@@ -1230,7 +1202,6 @@ static void ssw101b_do_join(struct ssw101b_common *priv)
 	/* Perform actual join */
 	if (wsm_join(priv, &join)) {
 		pr_err("[STA] ssw101b_join_work: wsm_join failed!\n");
-		cancel_delayed_work_sync(&priv->join_timeout);
 		ssw101b_update_listening(priv, priv->listening);
 		/* Tx lock still held, unjoin will clear it. */
 		if (queue_work(priv->workqueue, &priv->unjoin_work) <= 0)
@@ -1256,23 +1227,12 @@ done_put:
 		cfg80211_put_bss(priv->hw->wiphy, bss);
 }
 
-void ssw101b_join_timeout(struct work_struct *work)
-{
-	struct ssw101b_common *priv =
-		container_of(work, struct ssw101b_common, join_timeout.work);
-	pr_debug("[WSM] Join timed out.\n");
-	wsm_lock_tx(priv);
-	if (queue_work(priv->workqueue, &priv->unjoin_work) <= 0)
-		wsm_unlock_tx(priv);
-}
-
 static void ssw101b_do_unjoin(struct ssw101b_common *priv)
 {
 	struct wsm_reset reset = {
 		.reset_statistics = true,
 	};
 
-	cancel_delayed_work_sync(&priv->join_timeout);
 
 	mutex_lock(&priv->conf_mutex);
 	priv->join_pending = false;
