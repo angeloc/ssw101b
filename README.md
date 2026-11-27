@@ -1,1 +1,70 @@
+# ssw101b
 
+Linux driver for the SigmaStar SSW101B USB Wi-Fi chip (USB ID `1b20:8888`), the 2.4 GHz
+802.11b/g/n chip found on SigmaStar SSD20x boards such as the Industio Purple Pi R1.
+
+The chip is an AltoBeam ATBM60xx-family design and its firmware speaks a later dialect of the
+protocol of the ST-Ericsson CW1200. This driver is the mainline `cw1200` driver of Linux 7.2 with
+the SDIO and SPI buses replaced by a USB transport and the protocol adapted to this firmware. It
+uses the mac80211 of the kernel. It targets Linux 7.2 only.
+
+## Status
+
+Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 9398.
+
+| Feature                                   | Status                                        |
+|-------------------------------------------|-----------------------------------------------|
+| Firmware download, start, clean unload    | works                                         |
+| MAC address from the efuse                | works                                         |
+| Scan                                      | works                                         |
+| Station, WPA2-PSK with hardware CCMP      | works                                         |
+| Station, open network, WEP, TKIP          | code from cw1200, not tested                  |
+| 802.11n, 20 MHz, MCS 0-7                  | works, about 30 Mbit/s of TCP in each direction |
+| 40 MHz channels, short guard interval     | not advertised                                |
+| Power save                                | code from cw1200, not tested on purpose       |
+| Access point, ad-hoc, mesh, P2P           | code from cw1200 adapted blind, never run     |
+| System suspend and resume, wake on WLAN   | not supported                                 |
+| Monitor mode                              | not supported                                 |
+
+## Build
+
+Out of tree, against a configured and built kernel tree:
+
+    make -C <kernel> M=$PWD modules
+
+For a cross build add `ARCH=` and `CROSS_COMPILE=` as usual. The module is `ssw101b.ko`. The
+kernel needs `CONFIG_MAC80211`, `CONFIG_CFG80211`, `CONFIG_USB` and `CONFIG_FW_LOADER`.
+
+In tree, copy the directory to `drivers/net/wireless/`, add it to the `Kconfig` and `Makefile`
+there and enable `CONFIG_SSW101B`.
+
+## Firmware
+
+The driver asks for `ssw101b/ssw101b-usb.bin`. Copy `firmware/ssw101b-usb.bin` to
+`/lib/firmware/ssw101b/`. The file comes from the vendor driver; `firmware/README.md` says how it
+was made, what is in it and under which terms it is here.
+
+## How it works
+
+- `usb.c`: control requests to read and write the registers and the memory of the chip, bulk
+  transfers for the messages of the firmware.
+- `fwio.c`: holds the CPU of the chip in reset, writes the firmware to its RAM and starts it.
+- `bh.c`: the thread that handles what the device sends and feeds it with what it must send.
+- `wsm.c`, `wsm.h`: the WSM messages, the protocol of the firmware.
+- `sta.c`, `scan.c`, `txrx.c`, `queue.c`, `main.c`: the mac80211 side.
+- `debug.c`: `status` and `counters` files under the debugfs directory of the phy.
+
+The firmware does the rate control, the retries and the A-MPDU aggregation. It confirms a sent
+frame only when asked to; the driver asks for management frames, null frames, EAPOL and the
+frames mac80211 wants the status of.
+
+## Known limitations
+
+- The transmit rate `iw` shows is the one of the last confirmed frame, usually a low one, not
+  the rate of the data frames, which the driver does not know.
+- A request the firmware does not answer stops the device until the module is loaded again.
+  There is no recovery.
+- Unloading the module while connected logs "Connection to AP 00:00:00:00:00:00 lost".
+- Only the firmware named above was tried.
+- `checkpatch.pl --strict` still reports the camel case names of the firmware fields in `wsm.h`,
+  the `BUG_ON()` calls and the flow control macros inherited from cw1200.
