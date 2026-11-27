@@ -336,34 +336,11 @@ int ssw101b_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 		wsm_set_output_power(priv, priv->output_power * 10);
 	}
 
-	if ((changed & IEEE80211_CONF_CHANGE_CHANNEL) &&
-	    (priv->channel != conf->chandef.chan)) {
-		struct ieee80211_channel *ch = conf->chandef.chan;
-		struct wsm_switch_channel channel = {
-			.channel_number = ch->hw_value,
-		};
-		pr_debug("[STA] Freq %d (wsm ch: %d).\n",
-			 ch->center_freq, ch->hw_value);
-
-		/* __ssw101b_flush() implicitly locks tx, if successful */
-		if (!__ssw101b_flush(priv, false)) {
-			if (!wsm_switch_channel(priv, &channel)) {
-				ret = wait_event_timeout(priv->channel_switch_done,
-							 !priv->channel_switch_in_progress,
-							 3 * HZ);
-				if (ret) {
-					/* Already unlocks if successful */
-					priv->channel = ch;
-					ret = 0;
-				} else {
-					ret = -ETIMEDOUT;
-				}
-			} else {
-				/* Unlock if switch channel fails */
-				wsm_unlock_tx(priv);
-			}
-		}
-	}
+	/* The firmware tunes the radio when it joins or starts a BSS, and a
+	 * switch channel request before that makes the join fail.
+	 */
+	if (changed & IEEE80211_CONF_CHANGE_CHANNEL)
+		priv->channel = conf->chandef.chan;
 
 	if (changed & IEEE80211_CONF_CHANGE_PS) {
 		if (!(conf->flags & IEEE80211_CONF_PS))
@@ -1137,7 +1114,7 @@ static void ssw101b_do_join(struct ssw101b_common *priv)
 	struct wsm_join join = {
 		.mode = priv->vif->cfg.ibss_joined ?
 		WSM_JOIN_MODE_IBSS : WSM_JOIN_MODE_BSS,
-		.preamble_type = WSM_JOIN_PREAMBLE_LONG,
+		.preamble_type = WSM_JOIN_PREAMBLE_SHORT,
 		.probe_for_join = 1,
 		.atim_window = 0,
 		.basic_rate_set = ssw101b_rate_mask_to_wsm(priv,
@@ -1178,6 +1155,10 @@ static void ssw101b_do_join(struct ssw101b_common *priv)
 	if (!join.basic_rate_set)
 		join.basic_rate_set = 7;
 
+	/* mac80211 may not have told the beacon interval yet */
+	if (bss && bss->beacon_interval)
+		priv->beacon_int = bss->beacon_interval;
+
 	/* Sanity check beacon interval */
 	if (!priv->beacon_int)
 		priv->beacon_int = 1;
@@ -1199,7 +1180,8 @@ static void ssw101b_do_join(struct ssw101b_common *priv)
 
 	if (priv->hw->conf.ps_dtim_period)
 		priv->join_dtim_period = priv->hw->conf.ps_dtim_period;
-	join.dtim_period = priv->join_dtim_period;
+	/* The firmware refuses a join without a DTIM period */
+	join.dtim_period = priv->join_dtim_period ?: 1;
 
 	join.channel_number = priv->channel->hw_value;
 	join.band = (priv->channel->band == NL80211_BAND_5GHZ) ?
@@ -1228,28 +1210,16 @@ static void ssw101b_do_join(struct ssw101b_common *priv)
 			ssw101b_rate_mask_to_wsm(priv, 0xFF0);
 	}
 
-	/* Enable asynchronous join calls */
-	if (!priv->vif->cfg.ibss_joined) {
-		join.flags |= WSM_JOIN_FLAGS_FORCE;
-		join.flags |= WSM_JOIN_FLAGS_FORCE_WITH_COMPLETE_IND;
-	}
+	join.channel_type =
+		cfg80211_get_chandef_type(&priv->hw->conf.chandef);
 
 	wsm_flush_tx(priv);
 
 
 	ssw101b_update_listening(priv, false);
 
-	/* Turn on Block ACKs */
-	wsm_set_block_ack_policy(priv, priv->ba_tx_tid_mask,
-				 priv->ba_rx_tid_mask);
-
-	/* Set up timeout */
-	if (join.flags & WSM_JOIN_FLAGS_FORCE_WITH_COMPLETE_IND) {
-		priv->join_status = SSW101B_JOIN_STATUS_JOINING;
-		queue_delayed_work(priv->workqueue,
-				   &priv->join_timeout,
-				   SSW101B_JOIN_TIMEOUT);
-	}
+	/* Block ACK sessions of the peer only, until the association */
+	wsm_set_block_ack_policy(priv, 0, priv->ba_rx_tid_mask);
 
 	/* 802.11w protected mgmt frames */
 	mgmt_policy.protectedMgmtEnable = 0;
@@ -1266,8 +1236,7 @@ static void ssw101b_do_join(struct ssw101b_common *priv)
 		if (queue_work(priv->workqueue, &priv->unjoin_work) <= 0)
 			wsm_unlock_tx(priv);
 	} else {
-		if (!(join.flags & WSM_JOIN_FLAGS_FORCE_WITH_COMPLETE_IND))
-			ssw101b_join_complete(priv); /* Will clear tx_lock */
+		ssw101b_join_complete(priv); /* Will clear tx_lock */
 
 		/* Upload keys */
 		ssw101b_upload_keys(priv);
@@ -1666,9 +1635,9 @@ void ssw101b_set_cts_work(struct work_struct *work)
 
 	wsm_write_mib(priv, WSM_MIB_ID_NON_ERP_PROTECTION,
 		      &use_cts_prot, sizeof(use_cts_prot));
-	wsm_update_ie(priv, &update_ie);
-
-	return;
+	/* There is no beacon to update in station mode */
+	if (priv->mode != NL80211_IFTYPE_STATION)
+		wsm_update_ie(priv, &update_ie);
 }
 
 static int ssw101b_set_btcoexinfo(struct ssw101b_common *priv)
