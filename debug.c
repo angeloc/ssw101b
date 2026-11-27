@@ -99,7 +99,7 @@ static int ssw101b_status_show(struct seq_file *seq, void *v)
 {
 	int i;
 	struct ssw101b_common *priv = seq->private;
-	struct ssw101b_debug_priv *d = priv->debug;
+	struct ssw101b_debug_priv *d = &priv->debug;
 
 	seq_puts(seq,   "CW1200 Wireless LAN driver status\n");
 	seq_printf(seq, "Hardware:   %d.%d\n",
@@ -261,8 +261,6 @@ static int ssw101b_status_show(struct seq_file *seq, void *v)
 		   d->rx);
 	seq_printf(seq, "AGG RXed:   %d\n",
 		   d->rx_agg);
-	seq_printf(seq, "TX miss:    %d\n",
-		   d->tx_cache_miss);
 	seq_printf(seq, "TX align:   %d\n",
 		   d->tx_align);
 	seq_printf(seq, "TX burst:   %d\n",
@@ -322,13 +320,9 @@ static int ssw101b_counters_show(struct seq_file *seq, void *v)
 DEFINE_SHOW_ATTRIBUTE(ssw101b_counters);
 
 
-int ssw101b_debug_init(struct ssw101b_common *priv)
+void ssw101b_debug_init(struct ssw101b_common *priv)
 {
-	int ret = -ENOMEM;
-	struct ssw101b_debug_priv *d = kzalloc_obj(struct ssw101b_debug_priv);
-	priv->debug = d;
-	if (!d)
-		return ret;
+	struct ssw101b_debug_priv *d = &priv->debug;
 
 	d->debugfs_phy = debugfs_create_dir("ssw101b",
 					    priv->hw->wiphy->debugfsdir);
@@ -336,16 +330,11 @@ int ssw101b_debug_init(struct ssw101b_common *priv)
 			    &ssw101b_status_fops);
 	debugfs_create_file("counters", 0400, d->debugfs_phy, priv,
 			    &ssw101b_counters_fops);
-
-	return 0;
 }
 
+/* To be called before the wiphy goes away: the directory is in its own */
 void ssw101b_debug_release(struct ssw101b_common *priv)
 {
-	struct ssw101b_debug_priv *d = priv->debug;
-	if (d) {
-		debugfs_remove_recursive(d->debugfs_phy);
-		priv->debug = NULL;
-		kfree(d);
-	}
+	debugfs_remove_recursive(priv->debug.debugfs_phy);
+	priv->debug.debugfs_phy = NULL;
 }

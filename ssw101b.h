@@ -28,7 +28,6 @@
 /* Forward declarations */
 struct ssw101b_usb;
 struct task_struct;
-struct ssw101b_debug_priv;
 
 #define SSW101B_MAX_CTRL_FRAME_LEN	(0x1000)
 
@@ -47,6 +46,24 @@ struct ssw101b_debug_priv;
 
 #define SSW101B_JOIN_TIMEOUT		(1 * HZ)
 #define SSW101B_AUTH_TIMEOUT		(5 * HZ)
+
+/* Counters shown in debugfs */
+struct ssw101b_debug_priv {
+	struct dentry *debugfs_phy;
+	int tx;
+	int tx_agg;
+	int rx;
+	int rx_agg;
+	int tx_multi;
+	int tx_multi_frames;
+	int tx_align;
+	int tx_ttl;
+	int tx_burst;
+	int ba_cnt;
+	int ba_acc;
+	int ba_cnt_rx;
+	int ba_acc_rx;
+};
 
 struct ssw101b_ht_info {
 	struct ieee80211_sta_ht_cap     ht_cap;
@@ -100,7 +117,7 @@ struct ssw101b_common {
 	/* Hardware interface */
 	struct ssw101b_usb		*usb;
 
-	struct ssw101b_debug_priv	*debug;
+	struct ssw101b_debug_priv	debug;
 
 	struct workqueue_struct		*workqueue;
 	struct mutex			conf_mutex;
