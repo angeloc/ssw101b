@@ -19,10 +19,10 @@
 #include "sta.h"
 #include "debug.h"
 
-#define WSM_CMD_TIMEOUT		(2 * HZ) /* With respect to interrupt loss */
-#define WSM_CMD_START_TIMEOUT	(7 * HZ)
-#define WSM_CMD_RESET_TIMEOUT	(3 * HZ) /* 2 sec. timeout was observed.   */
-#define WSM_CMD_MAX_TIMEOUT	(3 * HZ)
+#define WSM_CMD_TIMEOUT		(5 * HZ)
+#define WSM_CMD_JOIN_TIMEOUT	(18 * HZ)
+#define WSM_CMD_START_TIMEOUT	(17 * HZ)
+#define WSM_CMD_RESET_TIMEOUT	(14 * HZ)
 
 #define WSM_SKIP(buf, size)						\
 	do {								\
@@ -75,6 +75,8 @@
 #define WSM_PUT16(buf, val) __WSM_PUT(buf, val, u16, __le16, __cpu_to_le16)
 #define WSM_PUT32(buf, val) __WSM_PUT(buf, val, u32, __le32, __cpu_to_le32)
 
+#define WSM_BUF_BLOCK_SIZE	1024
+
 static void wsm_buf_reset(struct wsm_buf *buf);
 static int wsm_buf_reserve(struct wsm_buf *buf, size_t extra_size);
 
@@ -100,6 +102,38 @@ static int wsm_generic_confirm(struct ssw101b_common *priv,
 underflow:
 	WARN_ON(1);
 	return -EINVAL;
+}
+
+/* The first message the device gets after its startup indication. It is a
+ * request with an empty body as long as the shortest transfer; the firmware
+ * does not answer it and the bottom half completes it once it is sent. Its
+ * purpose is not documented: the vendor driver sends it and so do we.
+ */
+int wsm_firmware_check(struct ssw101b_common *priv)
+{
+	struct wsm_buf *buf = &priv->wsm_cmd_buf;
+	static const u8 pad[64];
+	size_t left = WSM_TX_MIN_XFER_LEN - sizeof(struct wsm_hdr_tx);
+	int ret;
+
+	wsm_cmd_lock(priv);
+
+	while (left) {
+		size_t len = min(left, sizeof(pad));
+
+		WSM_PUT(buf, pad, len);
+		left -= len;
+	}
+
+	ret = wsm_cmd_send(priv, buf, NULL,
+			   WSM_FIRMWARE_CHECK_ID, WSM_CMD_TIMEOUT);
+
+	wsm_cmd_unlock(priv);
+	return ret;
+
+nomem:
+	wsm_cmd_unlock(priv);
+	return -ENOMEM;
 }
 
 int wsm_configuration(struct ssw101b_common *priv, struct wsm_configuration *arg)
@@ -268,18 +302,7 @@ static int wsm_write_mib_confirm(struct ssw101b_common *priv,
 				struct wsm_mib *arg,
 				struct wsm_buf *buf)
 {
-	int ret;
-
-	ret = wsm_generic_confirm(priv, arg, buf);
-	if (ret)
-		return ret;
-
-	if (arg->mib_id == WSM_MIB_ID_OPERATIONAL_POWER_MODE) {
-		/* OperationalMode: update PM status. */
-		const char *p = arg->buf;
-		ssw101b_enable_powersave(priv, (p[0] & 0x0F) ? true : false);
-	}
-	return 0;
+	return wsm_generic_confirm(priv, arg, buf);
 }
 
 /* ******************************************************************** */
@@ -442,10 +465,10 @@ int wsm_join(struct ssw101b_common *priv, struct wsm_join *arg)
 	WSM_PUT(buf, &arg->ssid[0], sizeof(arg->ssid));
 	WSM_PUT32(buf, arg->beacon_interval);
 	WSM_PUT32(buf, arg->basic_rate_set);
-
+	WSM_PUT32(buf, arg->channel_type);
 	priv->tx_burst_idx = -1;
 	ret = wsm_cmd_send(priv, buf, &resp,
-			   WSM_JOIN_REQ_ID, WSM_CMD_TIMEOUT);
+			   WSM_JOIN_REQ_ID, WSM_CMD_JOIN_TIMEOUT);
 	/* TODO:  Update state based on resp.min|max_power_level */
 
 	priv->join_complete_status = resp.status;
@@ -468,7 +491,7 @@ int wsm_set_bss_params(struct ssw101b_common *priv,
 
 	wsm_cmd_lock(priv);
 
-	WSM_PUT8(buf, (arg->reset_beacon_loss ?  0x1 : 0));
+	WSM_PUT8(buf, 0);
 	WSM_PUT8(buf, arg->beacon_lost_count);
 	WSM_PUT16(buf, arg->aid);
 	WSM_PUT32(buf, arg->operational_rate_set);
@@ -508,16 +531,14 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_remove_key(struct ssw101b_common *priv, const struct wsm_remove_key *arg)
+int wsm_remove_key(struct ssw101b_common *priv, const struct wsm_add_key *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
 
 	wsm_cmd_lock(priv);
 
-	WSM_PUT8(buf, arg->index);
-	WSM_PUT8(buf, 0);
-	WSM_PUT16(buf, 0);
+	WSM_PUT(buf, arg, sizeof(*arg));
 
 	ret = wsm_cmd_send(priv, buf, NULL,
 			   WSM_REMOVE_KEY_REQ_ID, WSM_CMD_TIMEOUT);
@@ -681,7 +702,7 @@ int wsm_start(struct ssw101b_common *priv, const struct wsm_start *arg)
 	WSM_PUT8(buf, arg->ssid_len);
 	WSM_PUT(buf, arg->ssid, sizeof(arg->ssid));
 	WSM_PUT32(buf, arg->basic_rate_set);
-
+	WSM_PUT32(buf, arg->channel_type);
 	priv->tx_burst_idx = -1;
 	ret = wsm_cmd_send(priv, buf, NULL,
 			   WSM_START_REQ_ID, WSM_CMD_START_TIMEOUT);
@@ -749,12 +770,13 @@ int wsm_map_link(struct ssw101b_common *priv, const struct wsm_map_link *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
-	u16 cmd = 0x001C | WSM_TX_LINK_ID(arg->link_id);
+	u16 cmd = 0x001C;
 
 	wsm_cmd_lock(priv);
 
 	WSM_PUT(buf, &arg->mac_addr[0], sizeof(arg->mac_addr));
-	WSM_PUT16(buf, 0);
+	WSM_PUT8(buf, arg->unmap);
+	WSM_PUT8(buf, arg->link_id);
 
 	ret = wsm_cmd_send(priv, buf, NULL, cmd, WSM_CMD_TIMEOUT);
 
@@ -810,6 +832,8 @@ const char * const ssw101b_fw_types[] = {
 static int wsm_startup_indication(struct ssw101b_common *priv,
 					struct wsm_buf *buf)
 {
+	unsigned int i;
+
 	priv->wsm_caps.input_buffers     = WSM_GET16(buf);
 	priv->wsm_caps.input_buffer_size = WSM_GET16(buf);
 	priv->wsm_caps.hw_id	  = WSM_GET16(buf);
@@ -822,31 +846,39 @@ static int wsm_startup_indication(struct ssw101b_common *priv,
 	priv->wsm_caps.fw_ver     = WSM_GET16(buf);
 	WSM_GET(buf, priv->wsm_caps.fw_label, sizeof(priv->wsm_caps.fw_label));
 	priv->wsm_caps.fw_label[sizeof(priv->wsm_caps.fw_label) - 1] = 0; /* Do not trust FW too much... */
+	for (i = 0; i < ARRAY_SIZE(priv->wsm_caps.config); i++)
+		priv->wsm_caps.config[i] = WSM_GET32(buf);
+	/* The upper half of the capabilities comes last */
+	priv->wsm_caps.fw_cap |= (u32)WSM_GET16(buf) << 16;
+	priv->wsm_caps.num_stations = priv->wsm_caps.config[0] & 0xffff;
+	priv->wsm_caps.num_interfaces = priv->wsm_caps.config[0] >> 16;
 
-	if (WARN_ON(priv->wsm_caps.status))
+	if (priv->wsm_caps.status) {
+		dev_err(priv->pdev, "firmware startup failed, status %u\n",
+			priv->wsm_caps.status);
 		return -EINVAL;
+	}
 
-	if (WARN_ON(priv->wsm_caps.fw_type > 4))
+	if (priv->wsm_caps.fw_type >= ARRAY_SIZE(ssw101b_fw_types)) {
+		dev_err(priv->pdev, "unknown firmware type %u\n",
+			priv->wsm_caps.fw_type);
 		return -EINVAL;
+	}
 
-	pr_info("CW1200 WSM init done.\n"
-		"   Input buffers: %d x %d bytes\n"
-		"   Hardware: %d.%d\n"
-		"   %s firmware [%s], ver: %d, build: %d,"
-		"   api: %d, cap: 0x%.4X\n",
-		priv->wsm_caps.input_buffers,
-		priv->wsm_caps.input_buffer_size,
-		priv->wsm_caps.hw_id, priv->wsm_caps.hw_subid,
-		ssw101b_fw_types[priv->wsm_caps.fw_type],
-		priv->wsm_caps.fw_label, priv->wsm_caps.fw_ver,
-		priv->wsm_caps.fw_build,
-		priv->wsm_caps.fw_api, priv->wsm_caps.fw_cap);
+	if (!priv->wsm_caps.input_buffers) {
+		dev_err(priv->pdev, "firmware reports no input buffers\n");
+		return -EINVAL;
+	}
 
-	/* Disable unsupported frequency bands */
-	if (!(priv->wsm_caps.fw_cap & 0x1))
-		priv->hw->wiphy->bands[NL80211_BAND_2GHZ] = NULL;
-	if (!(priv->wsm_caps.fw_cap & 0x2))
-		priv->hw->wiphy->bands[NL80211_BAND_5GHZ] = NULL;
+	strim(priv->wsm_caps.fw_label);
+	dev_info(priv->pdev,
+		 "hardware %u.%u, %s firmware [%s] ver %u build %u api %u cap 0x%08x, %u x %u byte buffers\n",
+		 priv->wsm_caps.hw_id, priv->wsm_caps.hw_subid,
+		 ssw101b_fw_types[priv->wsm_caps.fw_type],
+		 priv->wsm_caps.fw_label, priv->wsm_caps.fw_ver,
+		 priv->wsm_caps.fw_build, priv->wsm_caps.fw_api,
+		 priv->wsm_caps.fw_cap, priv->wsm_caps.input_buffers,
+		 priv->wsm_caps.input_buffer_size);
 
 	priv->firmware_ready = 1;
 	wake_up(&priv->wsm_startup_done);
@@ -872,22 +904,23 @@ static int wsm_receive_indication(struct ssw101b_common *priv,
 	rx.rx_rate = WSM_GET8(buf);
 	rx.rcpi_rssi = WSM_GET8(buf);
 	rx.flags = WSM_GET32(buf);
+	rx.channel_type = WSM_GET32(buf);
 
-	/* FW Workaround: Drop probe resp or
-	   beacon when RSSI is 0
-	*/
-	hdr = (struct ieee80211_hdr *)(*skb_p)->data;
+	if (buf->data + sizeof(struct ieee80211_hdr_3addr) > buf->end)
+		goto underflow;
 
-	if (!rx.rcpi_rssi &&
+	/* The firmware reports the signal as a negative number of dBm; a
+	 * positive value on a beacon or a probe response is a firmware bug
+	 * and the frame is dropped.
+	 */
+	hdr = (struct ieee80211_hdr *)buf->data;
+
+	if ((s8)rx.rcpi_rssi > 5 &&
 	    (ieee80211_is_probe_resp(hdr->frame_control) ||
 	     ieee80211_is_beacon(hdr->frame_control)))
 		return 0;
 
-	/* If no RSSI subscription has been made,
-	 * convert RCPI to RSSI here
-	 */
-	if (!priv->cqm_use_rssi)
-		rx.rcpi_rssi = rx.rcpi_rssi / 2 - 110;
+	link_id = WSM_RX_STATUS_LINK_ID(rx.flags);
 
 	fctl = *(__le16 *)buf->data;
 	hdr_len = buf->data - buf->begin;
@@ -1074,6 +1107,7 @@ static int wsm_cmd_send(struct ssw101b_common *priv,
 			void *arg, u16 cmd, long tmo)
 {
 	size_t buf_len = buf->data - buf->begin;
+	struct wsm_hdr_tx *hdr;
 	int ret;
 
 	/* Don't bother if we're dead. */
@@ -1094,21 +1128,19 @@ static int wsm_cmd_send(struct ssw101b_common *priv,
 	if (cmd == WSM_WRITE_MIB_REQ_ID ||
 	    cmd == WSM_READ_MIB_REQ_ID)
 		pr_debug("[WSM] >>> 0x%.4X [MIB: 0x%.4X] (%zu)\n",
-			 cmd, __le16_to_cpu(((__le16 *)buf->begin)[2]),
+			 cmd, __le16_to_cpu(*(__le16 *)&buf->begin[sizeof(*hdr)]),
 			 buf_len);
 	else
 		pr_debug("[WSM] >>> 0x%.4X (%zu)\n", cmd, buf_len);
 
-	/* Due to buggy SPI on CW1200, we need to
-	 * pad the message by a few bytes to ensure
-	 * that it's completely received.
-	 */
-	buf_len += 4;
-
 	/* Fill HI message header */
-	/* BH will add sequence number */
-	((__le16 *)buf->begin)[0] = __cpu_to_le16(buf_len);
-	((__le16 *)buf->begin)[1] = __cpu_to_le16(cmd);
+	/* BH will add the flag and the sequence number */
+	hdr = (struct wsm_hdr_tx *)buf->begin;
+	hdr->usb_len = __cpu_to_le16(max_t(size_t, buf_len,
+					   WSM_TX_MIN_XFER_LEN));
+	hdr->usb_id = __cpu_to_le16(cmd);
+	hdr->len = __cpu_to_le16(buf_len);
+	hdr->id = __cpu_to_le16(cmd);
 
 	spin_lock(&priv->wsm_cmd.lock);
 	BUG_ON(priv->wsm_cmd.ptr);
@@ -1152,6 +1184,20 @@ static int wsm_cmd_send(struct ssw101b_common *priv,
 done:
 	wsm_buf_reset(buf);
 	return ret;
+}
+
+/* Complete the pending request without a confirmation from the device */
+void wsm_cmd_complete(struct ssw101b_common *priv, int ret)
+{
+	spin_lock(&priv->wsm_cmd.lock);
+	if (!priv->wsm_cmd.done) {
+		priv->wsm_cmd.cmd = 0xFFFF;
+		priv->wsm_cmd.ret = ret;
+		priv->wsm_cmd.done = 1;
+	}
+	spin_unlock(&priv->wsm_cmd.lock);
+
+	wake_up(&priv->wsm_cmd_wq);
 }
 
 /* ******************************************************************** */
@@ -1775,8 +1821,8 @@ void wsm_txed(struct ssw101b_common *priv, u8 *data)
 void wsm_buf_init(struct wsm_buf *buf)
 {
 	BUG_ON(buf->begin);
-	buf->begin = kmalloc(FWLOAD_BLOCK_SIZE, GFP_KERNEL | GFP_DMA);
-	buf->end = buf->begin ? &buf->begin[FWLOAD_BLOCK_SIZE] : buf->begin;
+	buf->begin = kmalloc(WSM_BUF_BLOCK_SIZE, GFP_KERNEL | GFP_DMA);
+	buf->end = buf->begin ? &buf->begin[WSM_BUF_BLOCK_SIZE] : buf->begin;
 	wsm_buf_reset(buf);
 }
 
@@ -1789,8 +1835,8 @@ void wsm_buf_deinit(struct wsm_buf *buf)
 static void wsm_buf_reset(struct wsm_buf *buf)
 {
 	if (buf->begin) {
-		buf->data = &buf->begin[4];
-		*(u32 *)buf->begin = 0;
+		buf->data = &buf->begin[sizeof(struct wsm_hdr_tx)];
+		memset(buf->begin, 0, sizeof(struct wsm_hdr_tx));
 	} else {
 		buf->data = buf->begin;
 	}
@@ -1802,7 +1848,7 @@ static int wsm_buf_reserve(struct wsm_buf *buf, size_t extra_size)
 	size_t size = pos + extra_size;
 	u8 *tmp;
 
-	size = round_up(size, FWLOAD_BLOCK_SIZE);
+	size = round_up(size, WSM_BUF_BLOCK_SIZE);
 
 	tmp = krealloc(buf->begin, size, GFP_KERNEL | GFP_DMA);
 	if (!tmp) {

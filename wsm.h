@@ -167,8 +167,17 @@ struct ssw101b_common;
 /* Greenfield format */
 #define WSM_HT_TX_GREENFIELD		(2)
 
+/* Short guard interval */
+#define WSM_HT_TX_SGI			(BIT(2))
+
+/* The frame goes out at the lowest rate, the firmware does not pick one */
+#define WSM_HT_TX_USE_MINRATE		(BIT(4))
+
 /* STBC allowed */
 #define WSM_HT_TX_STBC			(BIT(7))
+
+/* The firmware confirms this frame, see WSM_FW_CAP_NO_CONFIRM */
+#define WSM_HT_TX_NEED_CONFIRM		(BIT(8))
 
 /* EPTA prioirty flags for BT Coex */
 /* default epta priority */
@@ -281,8 +290,11 @@ struct ssw101b_common;
 /* Macro to fetch encryption key index. */
 #define WSM_RX_STATUS_KEY_IDX(status)	(((status >> 20)) & 0x0F)
 
-/* Indicates TSF inclusion after 802.11 frame body */
-#define WSM_RX_STATUS_TSF_INCLUDED	(BIT(24))
+/* The frame was received with a short guard interval */
+#define WSM_RX_STATUS_SHORT_GI		(BIT(24))
+
+/* Link id of the sender, AP mode */
+#define WSM_RX_STATUS_LINK_ID(status)	(((status) >> 25) & 0x0F)
 
 /* Frame Control field starts at Frame offset + 2 */
 #define WSM_TX_2BYTES_SHIFT		(BIT(7))
@@ -523,6 +535,9 @@ struct ssw101b_common;
 /* 4.44 Disable BSSID filter */
 #define WSM_MIB_ID_DISABLE_BSSID_FILTER		0x1026
 
+/* MAC address stored in the efuse of the chip */
+#define WSM_MIB_ID_MAC_ADDRESS_FROM_EFUSE	0x103A
+
 /* Frame template types */
 #define WSM_FRAME_TYPE_PROBE_REQUEST	(0)
 #define WSM_FRAME_TYPE_BEACON		(1)
@@ -586,11 +601,31 @@ struct ssw101b_common;
 #define WSM_FILTER_PORT_TYPE_DST	(0)
 #define WSM_FILTER_PORT_TYPE_SRC	(1)
 
-/* Actual header of WSM messages */
+/* Header of the messages the device sends */
 struct wsm_hdr {
 	__le16 len;
 	__le16 id;
 };
+
+/* Header of the messages sent to the device. The length and the id are
+ * there twice: the first pair is for the USB layer of the firmware and the
+ * length there is the size of the whole bulk transfer, padding included.
+ */
+struct wsm_hdr_tx {
+	__le32 flag;
+	__le16 usb_len;
+	__le16 usb_id;
+	__le16 len;
+	__le16 id;
+} __packed;
+
+/* wsm_hdr_tx.flag: a magic number and a transfer counter */
+#define WSM_TX_FLAG_MAGIC		(0xe5690000)
+#define WSM_TX_FLAG_FIXED		(BIT(6))
+#define WSM_TX_FLAG_SEQ_MASK		(0x1f)
+
+/* Shortest bulk transfer the firmware accepts */
+#define WSM_TX_MIN_XFER_LEN		(1538)
 
 #define WSM_TX_SEQ_MAX			(7)
 #define WSM_TX_SEQ(seq)			\
@@ -603,6 +638,9 @@ struct wsm_hdr {
 
 #define WSM_CMD_LAST_CHANCE_TIMEOUT (HZ * 3 / 2)
 
+/* The firmware does not answer this one, see ssw101b_core_probe() */
+#define WSM_FIRMWARE_CHECK_ID 0x0002
+
 /* ******************************************************************** */
 /* WSM capability							*/
 
@@ -611,17 +649,24 @@ struct wsm_hdr {
 struct wsm_startup_ind {
 	u16 input_buffers;
 	u16 input_buffer_size;
-	u16 status;
 	u16 hw_id;
 	u16 hw_subid;
-	u16 fw_cap;
+	u16 status;
+	u32 fw_cap;
 	u16 fw_type;
 	u16 fw_api;
 	u16 fw_build;
 	u16 fw_ver;
 	char fw_label[128];
 	u32 config[4];
+	u16 num_stations;
+	u16 num_interfaces;
 };
+
+/* wsm_startup_ind.fw_cap */
+#define WSM_FW_CAP_NO_CONFIRM		BIT(3)
+#define WSM_FW_CAP_RATE_CONTROL		BIT(13)
+#define WSM_FW_CAP_MULTI_RX		BIT(27)
 
 /* ******************************************************************** */
 /* WSM commands								*/
@@ -647,6 +692,8 @@ struct wsm_configuration {
 	/* [out] */ u32 supportedRateMask;
 	/* [out] */ struct wsm_tx_power_range txPowerRange[2];
 };
+
+int wsm_firmware_check(struct ssw101b_common *priv);
 
 int wsm_configuration(struct ssw101b_common *priv,
 		      struct wsm_configuration *arg);
@@ -798,7 +845,7 @@ struct wsm_tx_confirm {
  */
 struct wsm_tx {
 	/* common WSM header */
-	struct wsm_hdr hdr;
+	struct wsm_hdr_tx hdr;
 
 	/* Packet identifier that meant to be used in completion. */
 	u32 packet_id;  /* Note this is actually a cookie */
@@ -833,8 +880,8 @@ struct wsm_tx {
 	__le32 ht_tx_parameters;
 } __packed;
 
-/* = sizeof(generic hi hdr) + sizeof(wsm hdr) + sizeof(alignment) */
-#define WSM_TX_EXTRA_HEADROOM (28)
+/* = sizeof(struct wsm_tx) + sizeof(alignment) */
+#define WSM_TX_EXTRA_HEADROOM (40)
 
 /* 3.16 */
 #define WSM_RECEIVE_IND_ID 0x0804
@@ -855,6 +902,9 @@ struct wsm_rx {
 
 	/* WSM_RX_STATUS_... */
 	u32 flags;
+
+	/* NL80211_CHAN_... */
+	u32 channel_type;
 };
 
 /* = sizeof(generic hi hdr) + sizeof(wsm hdr) */
@@ -932,6 +982,9 @@ struct wsm_join {
 
 	/* A bit mask that defines the BSS basic rate set. */
 	u32 basic_rate_set;
+
+	/* NL80211_CHAN_... */
+	u32 channel_type;
 };
 
 struct wsm_join_cnf {
@@ -980,9 +1033,6 @@ struct wsm_set_pm_complete {
 #define WSM_SET_BSS_PARAMS_REQ_ID 0x0011
 #define WSM_SET_BSS_PARAMS_RESP_ID 0x0411
 struct wsm_set_bss_params {
-	/* This resets the beacon loss counters only */
-	u8 reset_beacon_loss;
-
 	/* The number of lost consecutive beacons after which */
 	/* the WLAN device should indicate the BSS-Lost event */
 	/* to the WLAN host driver. */
@@ -1064,12 +1114,8 @@ int wsm_add_key(struct ssw101b_common *priv, const struct wsm_add_key *arg);
 /* 3.32 */
 #define WSM_REMOVE_KEY_REQ_ID         0x000D
 #define WSM_REMOVE_KEY_RESP_ID        0x040D
-struct wsm_remove_key {
-	u8 index; /* Key entry index : 0-10 */
-};
-
-int wsm_remove_key(struct ssw101b_common *priv,
-		   const struct wsm_remove_key *arg);
+/* The request carries the key as it was added */
+int wsm_remove_key(struct ssw101b_common *priv, const struct wsm_add_key *arg);
 
 /* 3.34 */
 struct wsm_set_tx_queue_params {
@@ -1214,6 +1260,9 @@ struct wsm_start {
 
 	/* The basic supported rates for the MiniAP. */
 	/* [in] */ u32 basic_rate_set;
+
+	/* NL80211_CHAN_... */
+	/* [in] */ u32 channel_type;
 };
 
 int wsm_start(struct ssw101b_common *priv, const struct wsm_start *arg);
@@ -1263,6 +1312,7 @@ int wsm_update_ie(struct ssw101b_common *priv,
 struct wsm_map_link {
 	/* MAC address of the remote device */
 	/* [in] */ u8 mac_addr[6];
+	/* [in] */ u8 unmap;
 	/* [in] */ u8 link_id;
 };
 
@@ -1435,11 +1485,14 @@ struct wsm_operational_mode {
 static inline int wsm_set_operational_mode(struct ssw101b_common *priv,
 					const struct wsm_operational_mode *arg)
 {
-	u8 val = arg->power_mode;
+	u32 mode = arg->power_mode;
+	__le32 val;
+
 	if (arg->disable_more_flag_usage)
-		val |= BIT(4);
+		mode |= BIT(4);
 	if (arg->perform_ant_diversity)
-		val |= BIT(5);
+		mode |= BIT(5);
+	val = __cpu_to_le32(mode);
 	return wsm_write_mib(priv, WSM_MIB_ID_OPERATIONAL_POWER_MODE, &val,
 			     sizeof(val));
 }
@@ -1830,6 +1883,7 @@ struct wsm_cmd {
 int wsm_get_tx(struct ssw101b_common *priv, u8 **data,
 	       size_t *tx_len, int *burst);
 void wsm_txed(struct ssw101b_common *priv, u8 *data);
+void wsm_cmd_complete(struct ssw101b_common *priv, int ret);
 
 /* ******************************************************************** */
 /* Queue mapping: WSM <---> linux					*/

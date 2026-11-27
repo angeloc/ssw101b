@@ -1140,14 +1140,7 @@ void ssw101b_rx_cb(struct ssw101b_common *priv,
 		skb_pull(skb, iv_len);
 	}
 
-	/* Remove TSF from the end of frame */
-	if (arg->flags & WSM_RX_STATUS_TSF_INCLUDED) {
-		hdr->mactime = get_unaligned_le64(skb->data + skb->len - 8);
-		if (skb->len >= 8)
-			skb_trim(skb, skb->len - 8);
-	} else {
-		hdr->mactime = 0;
-	}
+	hdr->mactime = 0;
 
 	ssw101b_debug_rxed(priv);
 	if (arg->flags & WSM_RX_STATUS_AGGREGATE)

@@ -819,17 +819,13 @@ int ssw101b_set_key(struct ieee80211_hw *dev, enum set_key_cmd cmd,
 		else
 			ssw101b_free_key(priv, idx);
 	} else if (cmd == DISABLE_KEY) {
-		struct wsm_remove_key wsm_key = {
-			.index = key->hw_key_idx,
-		};
-
-		if (wsm_key.index > WSM_KEY_MAX_INDEX) {
+		if (key->hw_key_idx > WSM_KEY_MAX_INDEX) {
 			ret = -EINVAL;
 			goto finally;
 		}
 
-		ssw101b_free_key(priv, wsm_key.index);
-		ret = wsm_remove_key(priv, &wsm_key);
+		ret = wsm_remove_key(priv, &priv->keys[key->hw_key_idx]);
+		ssw101b_free_key(priv, key->hw_key_idx);
 	} else {
 		pr_warn("Unhandled key command %d\n", cmd);
 	}
@@ -1050,9 +1046,7 @@ void ssw101b_bss_params_work(struct work_struct *work)
 		container_of(work, struct ssw101b_common, bss_params_work);
 	mutex_lock(&priv->conf_mutex);
 
-	priv->bss_params.reset_beacon_loss = 1;
 	wsm_set_bss_params(priv, &priv->bss_params);
-	priv->bss_params.reset_beacon_loss = 0;
 
 	mutex_unlock(&priv->conf_mutex);
 }
