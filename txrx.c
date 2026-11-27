@@ -16,392 +16,15 @@
 #include "sta.h"
 #include "debug.h"
 
-#define SSW101B_INVALID_RATE_ID (0xFF)
-
 static int ssw101b_handle_action_rx(struct ssw101b_common *priv,
 				   struct sk_buff *skb);
-static const struct ieee80211_rate *
-ssw101b_get_tx_rate(const struct ssw101b_common *priv,
-		   const struct ieee80211_tx_rate *rate);
 
 /* ******************************************************************** */
-/* TX queue lock / unlock						*/
-
-static inline void ssw101b_tx_queues_lock(struct ssw101b_common *priv)
-{
-	int i;
-	for (i = 0; i < 4; ++i)
-		ssw101b_queue_lock(&priv->tx_queue[i]);
-}
-
-static inline void ssw101b_tx_queues_unlock(struct ssw101b_common *priv)
-{
-	int i;
-	for (i = 0; i < 4; ++i)
-		ssw101b_queue_unlock(&priv->tx_queue[i]);
-}
-
-/* ******************************************************************** */
-/* TX policy cache implementation					*/
-
-static void tx_policy_dump(struct tx_policy *policy)
-{
-	pr_debug("[TX policy] %.1X%.1X%.1X%.1X%.1X%.1X%.1X%.1X %.1X%.1X%.1X%.1X%.1X%.1X%.1X%.1X %.1X%.1X%.1X%.1X%.1X%.1X%.1X%.1X: %d\n",
-		 policy->raw[0] & 0x0F,  policy->raw[0] >> 4,
-		 policy->raw[1] & 0x0F,  policy->raw[1] >> 4,
-		 policy->raw[2] & 0x0F,  policy->raw[2] >> 4,
-		 policy->raw[3] & 0x0F,  policy->raw[3] >> 4,
-		 policy->raw[4] & 0x0F,  policy->raw[4] >> 4,
-		 policy->raw[5] & 0x0F,  policy->raw[5] >> 4,
-		 policy->raw[6] & 0x0F,  policy->raw[6] >> 4,
-		 policy->raw[7] & 0x0F,  policy->raw[7] >> 4,
-		 policy->raw[8] & 0x0F,  policy->raw[8] >> 4,
-		 policy->raw[9] & 0x0F,  policy->raw[9] >> 4,
-		 policy->raw[10] & 0x0F,  policy->raw[10] >> 4,
-		 policy->raw[11] & 0x0F,  policy->raw[11] >> 4,
-		 policy->defined);
-}
-
-static void tx_policy_build(const struct ssw101b_common *priv,
-	/* [out] */ struct tx_policy *policy,
-	struct ieee80211_tx_rate *rates, size_t count)
-{
-	int i, j;
-	unsigned limit = priv->short_frame_max_tx_count;
-	unsigned total = 0;
-	BUG_ON(rates[0].idx < 0);
-	memset(policy, 0, sizeof(*policy));
-
-	/* Sort rates in descending order. */
-	for (i = 1; i < count; ++i) {
-		if (rates[i].idx < 0) {
-			count = i;
-			break;
-		}
-		if (rates[i].idx > rates[i - 1].idx) {
-			struct ieee80211_tx_rate tmp = rates[i - 1];
-			rates[i - 1] = rates[i];
-			rates[i] = tmp;
-		}
-	}
-
-	/* Eliminate duplicates. */
-	total = rates[0].count;
-	for (i = 0, j = 1; j < count; ++j) {
-		if (rates[j].idx == rates[i].idx) {
-			rates[i].count += rates[j].count;
-		} else if (rates[j].idx > rates[i].idx) {
-			break;
-		} else {
-			++i;
-			if (i != j)
-				rates[i] = rates[j];
-		}
-		total += rates[j].count;
-	}
-	count = i + 1;
-
-	/* Re-fill policy trying to keep every requested rate and with
-	 * respect to the global max tx retransmission count.
-	 */
-	if (limit < count)
-		limit = count;
-	if (total > limit) {
-		for (i = 0; i < count; ++i) {
-			int left = count - i - 1;
-			if (rates[i].count > limit - left)
-				rates[i].count = limit - left;
-			limit -= rates[i].count;
-		}
-	}
-
-	/* HACK!!! Device has problems (at least) switching from
-	 * 54Mbps CTS to 1Mbps. This switch takes enormous amount
-	 * of time (100-200 ms), leading to valuable throughput drop.
-	 * As a workaround, additional g-rates are injected to the
-	 * policy.
-	 */
-	if (count == 2 && !(rates[0].flags & IEEE80211_TX_RC_MCS) &&
-	    rates[0].idx > 4 && rates[0].count > 2 &&
-	    rates[1].idx < 2) {
-		int mid_rate = (rates[0].idx + 4) >> 1;
-
-		/* Decrease number of retries for the initial rate */
-		rates[0].count -= 2;
-
-		if (mid_rate != 4) {
-			/* Keep fallback rate at 1Mbps. */
-			rates[3] = rates[1];
-
-			/* Inject 1 transmission on lowest g-rate */
-			rates[2].idx = 4;
-			rates[2].count = 1;
-			rates[2].flags = rates[1].flags;
-
-			/* Inject 1 transmission on mid-rate */
-			rates[1].idx = mid_rate;
-			rates[1].count = 1;
-
-			/* Fallback to 1 Mbps is a really bad thing,
-			 * so let's try to increase probability of
-			 * successful transmission on the lowest g rate
-			 * even more
-			 */
-			if (rates[0].count >= 3) {
-				--rates[0].count;
-				++rates[2].count;
-			}
-
-			/* Adjust amount of rates defined */
-			count += 2;
-		} else {
-			/* Keep fallback rate at 1Mbps. */
-			rates[2] = rates[1];
-
-			/* Inject 2 transmissions on lowest g-rate */
-			rates[1].idx = 4;
-			rates[1].count = 2;
-
-			/* Adjust amount of rates defined */
-			count += 1;
-		}
-	}
-
-	policy->defined = ssw101b_get_tx_rate(priv, &rates[0])->hw_value + 1;
-
-	for (i = 0; i < count; ++i) {
-		register unsigned rateid, off, shift, retries;
-
-		rateid = ssw101b_get_tx_rate(priv, &rates[i])->hw_value;
-		off = rateid >> 3;		/* eq. rateid / 8 */
-		shift = (rateid & 0x07) << 2;	/* eq. (rateid % 8) * 4 */
-
-		retries = rates[i].count;
-		if (retries > 0x0F) {
-			rates[i].count = 0x0f;
-			retries = 0x0F;
-		}
-		policy->tbl[off] |= __cpu_to_le32(retries << shift);
-		policy->retry_count += retries;
-	}
-
-	pr_debug("[TX policy] Policy (%zu): %d:%d, %d:%d, %d:%d, %d:%d\n",
-		 count,
-		 rates[0].idx, rates[0].count,
-		 rates[1].idx, rates[1].count,
-		 rates[2].idx, rates[2].count,
-		 rates[3].idx, rates[3].count);
-}
-
-static inline bool tx_policy_is_equal(const struct tx_policy *wanted,
-					const struct tx_policy *cached)
-{
-	size_t count = wanted->defined >> 1;
-	if (wanted->defined > cached->defined)
-		return false;
-	if (count) {
-		if (memcmp(wanted->raw, cached->raw, count))
-			return false;
-	}
-	if (wanted->defined & 1) {
-		if ((wanted->raw[count] & 0x0F) != (cached->raw[count] & 0x0F))
-			return false;
-	}
-	return true;
-}
-
-static int tx_policy_find(struct tx_policy_cache *cache,
-				const struct tx_policy *wanted)
-{
-	/* O(n) complexity. Not so good, but there's only 8 entries in
-	 * the cache.
-	 * Also lru helps to reduce search time.
-	 */
-	struct tx_policy_cache_entry *it;
-	/* First search for policy in "used" list */
-	list_for_each_entry(it, &cache->used, link) {
-		if (tx_policy_is_equal(wanted, &it->policy))
-			return it - cache->cache;
-	}
-	/* Then - in "free list" */
-	list_for_each_entry(it, &cache->free, link) {
-		if (tx_policy_is_equal(wanted, &it->policy))
-			return it - cache->cache;
-	}
-	return -1;
-}
-
-static inline void tx_policy_use(struct tx_policy_cache *cache,
-				 struct tx_policy_cache_entry *entry)
-{
-	++entry->policy.usage_count;
-	list_move(&entry->link, &cache->used);
-}
-
-static inline int tx_policy_release(struct tx_policy_cache *cache,
-				    struct tx_policy_cache_entry *entry)
-{
-	int ret = --entry->policy.usage_count;
-	if (!ret)
-		list_move(&entry->link, &cache->free);
-	return ret;
-}
-
-void tx_policy_clean(struct ssw101b_common *priv)
-{
-	int idx, locked;
-	struct tx_policy_cache *cache = &priv->tx_policy_cache;
-	struct tx_policy_cache_entry *entry;
-
-	ssw101b_tx_queues_lock(priv);
-	spin_lock_bh(&cache->lock);
-	locked = list_empty(&cache->free);
-
-	for (idx = 0; idx < TX_POLICY_CACHE_SIZE; idx++) {
-		entry = &cache->cache[idx];
-		/* Policy usage count should be 0 at this time as all queues
-		   should be empty
-		 */
-		if (WARN_ON(entry->policy.usage_count)) {
-			entry->policy.usage_count = 0;
-			list_move(&entry->link, &cache->free);
-		}
-		memset(&entry->policy, 0, sizeof(entry->policy));
-	}
-	if (locked)
-		ssw101b_tx_queues_unlock(priv);
-
-	ssw101b_tx_queues_unlock(priv);
-	spin_unlock_bh(&cache->lock);
-}
-
-/* ******************************************************************** */
-/* External TX policy cache API						*/
-
-void tx_policy_init(struct ssw101b_common *priv)
-{
-	struct tx_policy_cache *cache = &priv->tx_policy_cache;
-	int i;
-
-	memset(cache, 0, sizeof(*cache));
-
-	spin_lock_init(&cache->lock);
-	INIT_LIST_HEAD(&cache->used);
-	INIT_LIST_HEAD(&cache->free);
-
-	for (i = 0; i < TX_POLICY_CACHE_SIZE; ++i)
-		list_add(&cache->cache[i].link, &cache->free);
-}
-
-static int tx_policy_get(struct ssw101b_common *priv,
-		  struct ieee80211_tx_rate *rates,
-		  size_t count, bool *renew)
-{
-	int idx;
-	struct tx_policy_cache *cache = &priv->tx_policy_cache;
-	struct tx_policy wanted;
-
-	tx_policy_build(priv, &wanted, rates, count);
-
-	spin_lock_bh(&cache->lock);
-	if (WARN_ON_ONCE(list_empty(&cache->free))) {
-		spin_unlock_bh(&cache->lock);
-		return SSW101B_INVALID_RATE_ID;
-	}
-	idx = tx_policy_find(cache, &wanted);
-	if (idx >= 0) {
-		pr_debug("[TX policy] Used TX policy: %d\n", idx);
-		*renew = false;
-	} else {
-		struct tx_policy_cache_entry *entry;
-		*renew = true;
-		/* If policy is not found create a new one
-		 * using the oldest entry in "free" list
-		 */
-		entry = list_entry(cache->free.prev,
-			struct tx_policy_cache_entry, link);
-		entry->policy = wanted;
-		idx = entry - cache->cache;
-		pr_debug("[TX policy] New TX policy: %d\n", idx);
-		tx_policy_dump(&entry->policy);
-	}
-	tx_policy_use(cache, &cache->cache[idx]);
-	if (list_empty(&cache->free)) {
-		/* Lock TX queues. */
-		ssw101b_tx_queues_lock(priv);
-	}
-	spin_unlock_bh(&cache->lock);
-	return idx;
-}
-
-static void tx_policy_put(struct ssw101b_common *priv, int idx)
-{
-	int usage, locked;
-	struct tx_policy_cache *cache = &priv->tx_policy_cache;
-
-	spin_lock_bh(&cache->lock);
-	locked = list_empty(&cache->free);
-	usage = tx_policy_release(cache, &cache->cache[idx]);
-	if (locked && !usage) {
-		/* Unlock TX queues. */
-		ssw101b_tx_queues_unlock(priv);
-	}
-	spin_unlock_bh(&cache->lock);
-}
-
-static int tx_policy_upload(struct ssw101b_common *priv)
-{
-	struct tx_policy_cache *cache = &priv->tx_policy_cache;
-	int i;
-	struct wsm_set_tx_rate_retry_policy arg = {
-		.num = 0,
-	};
-	spin_lock_bh(&cache->lock);
-
-	/* Upload only modified entries. */
-	for (i = 0; i < TX_POLICY_CACHE_SIZE; ++i) {
-		struct tx_policy *src = &cache->cache[i].policy;
-		if (src->retry_count && !src->uploaded) {
-			struct wsm_tx_rate_retry_policy *dst =
-				&arg.tbl[arg.num];
-			dst->index = i;
-			dst->short_retries = priv->short_frame_max_tx_count;
-			dst->long_retries = priv->long_frame_max_tx_count;
-
-			dst->flags = WSM_TX_RATE_POLICY_FLAG_TERMINATE_WHEN_FINISHED |
-				WSM_TX_RATE_POLICY_FLAG_COUNT_INITIAL_TRANSMIT;
-			memcpy(dst->rate_count_indices, src->tbl,
-			       sizeof(dst->rate_count_indices));
-			src->uploaded = 1;
-			++arg.num;
-		}
-	}
-	spin_unlock_bh(&cache->lock);
-	ssw101b_debug_tx_cache_miss(priv);
-	pr_debug("[TX policy] Upload %d policies\n", arg.num);
-	return wsm_set_tx_rate_retry_policy(priv, &arg);
-}
-
-void tx_policy_upload_work(struct work_struct *work)
-{
-	struct ssw101b_common *priv =
-		container_of(work, struct ssw101b_common, tx_policy_upload_work);
-
-	pr_debug("[TX] TX policy upload.\n");
-	tx_policy_upload(priv);
-
-	wsm_unlock_tx(priv);
-	ssw101b_tx_queues_unlock(priv);
-}
-
-/* ******************************************************************** */
-/* ssw101b TX implementation						*/
 
 struct ssw101b_txinfo {
 	struct sk_buff *skb;
 	unsigned queue;
 	struct ieee80211_tx_info *tx_info;
-	const struct ieee80211_rate *rate;
 	struct ieee80211_hdr *hdr;
 	size_t hdrlen;
 	const u8 *da;
@@ -419,18 +42,6 @@ u32 ssw101b_rate_mask_to_wsm(struct ssw101b_common *priv, u32 rates)
 			ret |= BIT(priv->rates[i].hw_value);
 	}
 	return ret;
-}
-
-static const struct ieee80211_rate *
-ssw101b_get_tx_rate(const struct ssw101b_common *priv,
-		   const struct ieee80211_tx_rate *rate)
-{
-	if (rate->idx < 0)
-		return NULL;
-	if (rate->flags & IEEE80211_TX_RC_MCS)
-		return &priv->mcs_rates[rate->idx];
-	return &priv->hw->wiphy->bands[priv->channel->band]->
-		bitrates[rate->idx];
 }
 
 static int
@@ -574,9 +185,13 @@ ssw101b_tx_h_wsm(struct ssw101b_common *priv,
 	wsm = skb_push(t->skb, sizeof(struct wsm_tx));
 	t->txpriv.offset += sizeof(struct wsm_tx);
 	memset(wsm, 0, sizeof(*wsm));
+	wsm->hdr.usb_len = __cpu_to_le16(max_t(unsigned int, t->skb->len,
+					       WSM_TX_MIN_XFER_LEN));
+	wsm->hdr.usb_id = __cpu_to_le16(WSM_TX_REQ_ID);
 	wsm->hdr.len = __cpu_to_le16(t->skb->len);
-	wsm->hdr.id = __cpu_to_le16(0x0004);
-	wsm->queue_id = wsm_queue_id_to_wsm(t->queue);
+	wsm->hdr.id = __cpu_to_le16(WSM_TX_REQ_ID);
+	wsm->queue_id = (t->txpriv.raw_link_id << 2) |
+			wsm_queue_id_to_wsm(t->queue);
 	return wsm;
 }
 
@@ -634,48 +249,65 @@ ssw101b_tx_h_bt(struct ssw101b_common *priv,
 	wsm->flags |= priority << 1;
 }
 
-static int
-ssw101b_tx_h_rate_policy(struct ssw101b_common *priv,
-			struct ssw101b_txinfo *t,
-			struct wsm_tx *wsm)
+/* The firmware does the rate control: the driver only gives the rate to
+ * start from. Frames that are not plain data to an associated station go
+ * out at the lowest rate the BSS allows and the firmware keeps it.
+ */
+static void
+ssw101b_tx_h_rate(struct ssw101b_common *priv,
+		  struct ssw101b_txinfo *t,
+		  struct wsm_tx *wsm)
 {
-	bool tx_policy_renew = false;
+	struct ieee80211_vif *vif = t->tx_info->control.vif;
+	__le16 fc = t->hdr->frame_control;
+	u32 basic_rates = 0;
+	int idx;
 
-	t->txpriv.rate_id = tx_policy_get(priv,
-		t->tx_info->control.rates, IEEE80211_TX_MAX_RATES,
-		&tx_policy_renew);
-	if (t->txpriv.rate_id == SSW101B_INVALID_RATE_ID)
-		return -EFAULT;
-
-	wsm->flags |= t->txpriv.rate_id << 4;
-
-	t->rate = ssw101b_get_tx_rate(priv,
-		&t->tx_info->control.rates[0]);
-	wsm->max_tx_rate = t->rate->hw_value;
-	if (t->rate->flags & IEEE80211_TX_RC_MCS) {
-		if (ssw101b_ht_greenfield(&priv->ht_info))
-			wsm->ht_tx_parameters |=
-				__cpu_to_le32(WSM_HT_TX_GREENFIELD);
-		else
-			wsm->ht_tx_parameters |=
-				__cpu_to_le32(WSM_HT_TX_MIXED);
-	}
-
-	if (tx_policy_renew) {
-		pr_debug("[TX] TX policy renew.\n");
-		/* It's not so optimal to stop TX queues every now and then.
-		 * Better to reimplement task scheduling with
-		 * a counter. TODO.
-		 */
-		wsm_lock_tx_async(priv);
-		ssw101b_tx_queues_lock(priv);
-		if (queue_work(priv->workqueue,
-			       &priv->tx_policy_upload_work) <= 0) {
-			ssw101b_tx_queues_unlock(priv);
-			wsm_unlock_tx(priv);
+	if (ieee80211_is_data(fc) && !ieee80211_is_any_nullfunc(fc) &&
+	    t->sta && !(t->tx_info->flags & (IEEE80211_TX_CTL_USE_MINRATE |
+					     IEEE80211_TX_CTL_NO_CCK_RATE))) {
+		if (t->sta->deflink.ht_cap.ht_supported) {
+			wsm->max_tx_rate = WSM_TRANSMIT_RATE_HT_65;
+			if (ssw101b_ht_greenfield(&priv->ht_info))
+				wsm->ht_tx_parameters |=
+					__cpu_to_le32(WSM_HT_TX_GREENFIELD);
+			else
+				wsm->ht_tx_parameters |=
+					__cpu_to_le32(WSM_HT_TX_MIXED);
+		} else {
+			wsm->max_tx_rate = WSM_TRANSMIT_RATE_54;
 		}
+		return;
 	}
-	return 0;
+
+	if (vif)
+		basic_rates = vif->bss_conf.basic_rates;
+	if (t->tx_info->flags & IEEE80211_TX_CTL_NO_CCK_RATE)
+		basic_rates &= ~SSW101B_CCK_RATES;
+	if (basic_rates)
+		idx = __ffs(basic_rates);
+	else if (t->tx_info->flags & IEEE80211_TX_CTL_NO_CCK_RATE)
+		idx = SSW101B_FIRST_OFDM_RATE;
+	else
+		idx = 0;
+
+	wsm->max_tx_rate = priv->rates[idx].hw_value;
+	wsm->ht_tx_parameters |= __cpu_to_le32(WSM_HT_TX_USE_MINRATE);
+}
+
+/* The firmware confirms a frame only when asked to: ask for the frames
+ * whose fate matters to mac80211 or to the driver, and let the bulk of the
+ * data go without.
+ */
+static bool
+ssw101b_tx_h_need_confirm(struct ssw101b_txinfo *t)
+{
+	__le16 fc = t->hdr->frame_control;
+
+	return !ieee80211_is_data(fc) || ieee80211_is_any_nullfunc(fc) ||
+	       (t->tx_info->flags & (IEEE80211_TX_CTL_REQ_TX_STATUS |
+				     IEEE80211_TX_CTL_INJECTED)) ||
+	       (t->tx_info->control.flags & IEEE80211_TX_CTRL_PORT_CTRL_PROTO);
 }
 
 static bool
@@ -711,7 +343,6 @@ void ssw101b_tx(struct ieee80211_hw *dev,
 		.tx_info = IEEE80211_SKB_CB(skb),
 		.hdr = (struct ieee80211_hdr *)skb->data,
 		.txpriv.tid = SSW101B_MAX_TID,
-		.txpriv.rate_id = SSW101B_INVALID_RATE_ID,
 	};
 	struct ieee80211_sta *sta;
 	struct wsm_tx *wsm;
@@ -756,17 +387,18 @@ void ssw101b_tx(struct ieee80211_hw *dev,
 		ret = -ENOMEM;
 		goto drop;
 	}
-	wsm->flags |= flags;
+	wsm->flags |= flags | WSM_TX_FLAG_EXPIRY_TIME;
 	ssw101b_tx_h_bt(priv, &t, wsm);
-	ret = ssw101b_tx_h_rate_policy(priv, &t, wsm);
-	if (ret)
-		goto drop;
+	ssw101b_tx_h_rate(priv, &t, wsm);
+	if (ssw101b_tx_h_need_confirm(&t))
+		wsm->ht_tx_parameters |= __cpu_to_le32(WSM_HT_TX_NEED_CONFIRM);
 
 	sta = t.sta;
 
 	spin_lock_bh(&priv->ps_state_lock);
 	{
 		tid_update = ssw101b_tx_h_pm_state(priv, &t);
+		t.txpriv.queued = true;
 		BUG_ON(ssw101b_queue_put(&priv->tx_queue[t.queue],
 					t.skb, &t.txpriv));
 	}
@@ -844,6 +476,29 @@ done:
 
 /* ******************************************************************** */
 
+static void ssw101b_tx_status_rate(struct ssw101b_common *priv,
+				   struct ieee80211_tx_rate *rate,
+				   u8 wsm_rate, int count)
+{
+	if (wsm_rate > WSM_TRANSMIT_RATE_HT_65)
+		return;
+
+	if (wsm_rate >= WSM_TRANSMIT_RATE_HT_6) {
+		rate->idx = wsm_rate - WSM_TRANSMIT_RATE_HT_6;
+		rate->flags = IEEE80211_TX_RC_MCS;
+		if (ssw101b_ht_greenfield(&priv->ht_info))
+			rate->flags |= IEEE80211_TX_RC_GREEN_FIELD;
+	} else if (wsm_rate >= WSM_TRANSMIT_RATE_6) {
+		rate->idx = wsm_rate - WSM_TRANSMIT_RATE_6 +
+			    SSW101B_FIRST_OFDM_RATE;
+	} else if (wsm_rate <= WSM_TRANSMIT_RATE_11) {
+		rate->idx = wsm_rate;
+	} else {
+		return;
+	}
+	rate->count = count;
+}
+
 void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
 			  int link_id,
 			  struct wsm_tx_confirm *arg)
@@ -894,11 +549,7 @@ void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
 					 &skb, &txpriv)) {
 		struct ieee80211_tx_info *tx = IEEE80211_SKB_CB(skb);
 		int tx_count = arg->ack_failures;
-		u8 ht_flags = 0;
 		int i;
-
-		if (ssw101b_ht_greenfield(&priv->ht_info))
-			ht_flags |= IEEE80211_TX_RC_GREEN_FIELD;
 
 		spin_lock(&priv->bss_loss_lock);
 		if (priv->bss_loss_state &&
@@ -929,27 +580,24 @@ void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
 				++tx_count;
 		}
 
-		for (i = 0; i < IEEE80211_TX_MAX_RATES; ++i) {
-			if (tx->status.rates[i].count >= tx_count) {
-				tx->status.rates[i].count = tx_count;
-				break;
-			}
-			tx_count -= tx->status.rates[i].count;
-			if (tx->status.rates[i].flags & IEEE80211_TX_RC_MCS)
-				tx->status.rates[i].flags |= ht_flags;
-		}
-
-		for (++i; i < IEEE80211_TX_MAX_RATES; ++i) {
-			tx->status.rates[i].count = 0;
-			tx->status.rates[i].idx = -1;
-		}
-
 		/* Pull off any crypto trailers that we added on */
 		if (tx->control.hw_key) {
 			skb_trim(skb, skb->len - tx->control.hw_key->icv_len);
 			if (tx->control.hw_key->cipher == WLAN_CIPHER_SUITE_TKIP)
 				skb_trim(skb, skb->len - 8); /* MIC space */
 		}
+
+		/* The rate is known only for the frames the firmware
+		 * confirms
+		 */
+		for (i = 0; i < IEEE80211_TX_MAX_RATES; ++i) {
+			tx->status.rates[i].count = 0;
+			tx->status.rates[i].flags = 0;
+			tx->status.rates[i].idx = -1;
+		}
+		if (!arg->local)
+			ssw101b_tx_status_rate(priv, &tx->status.rates[0],
+					       arg->tx_rate, tx_count);
 		ssw101b_queue_remove(queue, arg->packet_id);
 	}
 	/* XXX TODO:  Only wake if there are pending transmits.. */
@@ -989,11 +637,9 @@ void ssw101b_skb_dtor(struct ssw101b_common *priv,
 		     const struct ssw101b_txpriv *txpriv)
 {
 	skb_pull(skb, txpriv->offset);
-	if (txpriv->rate_id != SSW101B_INVALID_RATE_ID) {
+	if (txpriv->queued)
 		ssw101b_notify_buffered_tx(priv, skb,
 					  txpriv->raw_link_id, txpriv->tid);
-		tx_policy_put(priv, txpriv->rate_id);
-	}
 	ieee80211_tx_status_skb(priv->hw, skb);
 }
 

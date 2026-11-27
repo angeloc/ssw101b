@@ -288,6 +288,7 @@ static void ssw101b_bh_tx_done_frame(struct ssw101b_common *priv,
 	struct wsm_tx_confirm confirm = {
 		.packet_id = packet_id,
 		.status = status ? WSM_STATUS_FAILURE : WSM_STATUS_SUCCESS,
+		.local = true,
 	};
 
 	ssw101b_tx_confirm_cb(priv, 0, &confirm);
@@ -352,8 +353,8 @@ static int ssw101b_bh_tx_helper(struct ssw101b_common *priv, int *tx_burst)
 
 	atomic_inc(&priv->bh_tx);
 
-	wsm->flag = __cpu_to_le32(WSM_TX_FLAG_MAGIC | WSM_TX_FLAG_FIXED |
-				  (priv->usb_tx_seq & WSM_TX_FLAG_SEQ_MASK));
+	wsm->flag = __cpu_to_le32(WSM_HDR_FLAG_MAGIC | WSM_HDR_FLAG_FIXED |
+				  (priv->usb_tx_seq & WSM_HDR_FLAG_SEQ_MASK));
 	wsm->id &= __cpu_to_le16(0xffff ^ WSM_TX_SEQ(WSM_TX_SEQ_MAX));
 	wsm->id |= __cpu_to_le16(WSM_TX_SEQ(priv->wsm_tx_seq));
 

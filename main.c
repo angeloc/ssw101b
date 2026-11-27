@@ -203,6 +203,8 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 	ieee80211_hw_set(hw, SUPPORTS_DYNAMIC_PS);
 	ieee80211_hw_set(hw, SIGNAL_DBM);
 	ieee80211_hw_set(hw, SUPPORTS_PS);
+	/* The firmware picks the rates and does the retries */
+	ieee80211_hw_set(hw, HAS_RATE_CONTROL);
 
 	hw->wiphy->interface_modes = BIT(NL80211_IFTYPE_STATION) |
 					  BIT(NL80211_IFTYPE_ADHOC) |
@@ -217,8 +219,6 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 
 	priv->rts_threshold = -1;
 
-	hw->max_rates = 8;
-	hw->max_rate_tries = 15;
 	hw->extra_tx_headroom = WSM_TX_EXTRA_HEADROOM +
 		8;  /* TKIP IV */
 
@@ -257,7 +257,6 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 	INIT_WORK(&priv->unjoin_work, ssw101b_unjoin_work);
 	INIT_WORK(&priv->join_complete_work, ssw101b_join_complete_work);
 	INIT_WORK(&priv->wep_key_work, ssw101b_wep_key_work);
-	INIT_WORK(&priv->tx_policy_upload_work, tx_policy_upload_work);
 	spin_lock_init(&priv->event_queue_lock);
 	INIT_LIST_HEAD(&priv->event_queue);
 	INIT_WORK(&priv->event_handler, ssw101b_event_handler);
@@ -307,7 +306,6 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 	wsm_buf_init(&priv->wsm_cmd_buf);
 	spin_lock_init(&priv->wsm_cmd.lock);
 	priv->wsm_cmd.done = 1;
-	tx_policy_init(priv);
 
 	return hw;
 }

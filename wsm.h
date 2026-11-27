@@ -299,6 +299,9 @@ struct ssw101b_common;
 /* Frame Control field starts at Frame offset + 2 */
 #define WSM_TX_2BYTES_SHIFT		(BIT(7))
 
+/* Start the expiry time of the frame when the device gets the request */
+#define WSM_TX_FLAG_EXPIRY_TIME		(BIT(0))
+
 /* Join mode */
 /* IBSS */
 #define WSM_JOIN_MODE_IBSS		(0)
@@ -620,9 +623,9 @@ struct wsm_hdr_tx {
 } __packed;
 
 /* wsm_hdr_tx.flag: a magic number and a transfer counter */
-#define WSM_TX_FLAG_MAGIC		(0xe5690000)
-#define WSM_TX_FLAG_FIXED		(BIT(6))
-#define WSM_TX_FLAG_SEQ_MASK		(0x1f)
+#define WSM_HDR_FLAG_MAGIC		(0xe5690000)
+#define WSM_HDR_FLAG_FIXED		(BIT(6))
+#define WSM_HDR_FLAG_SEQ_MASK		(0x1f)
 
 /* Shortest bulk transfer the firmware accepts */
 #define WSM_TX_MIN_XFER_LEN		(1538)
@@ -802,6 +805,7 @@ struct wsm_scan_complete {
 };
 
 /* 3.14 */
+#define WSM_TX_REQ_ID 0x0004
 #define WSM_TX_CONFIRM_IND_ID 0x0404
 #define WSM_MULTI_TX_CONFIRM_ID 0x041E
 
@@ -829,6 +833,9 @@ struct wsm_tx_confirm {
 	/* The total time in microseconds that the frame spent in */
 	/* the WLAN device before transmission was started. */
 	u32 tx_queue_delay;
+
+	/* Not from the device: the driver confirms the frame by itself */
+	bool local;
 };
 
 /* 3.15 */

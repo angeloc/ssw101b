@@ -98,7 +98,6 @@ static void ssw101b_debug_print_map(struct seq_file *seq,
 static int ssw101b_status_show(struct seq_file *seq, void *v)
 {
 	int i;
-	struct list_head *item;
 	struct ssw101b_common *priv = seq->private;
 	struct ssw101b_debug_priv *d = priv->debug;
 
@@ -195,12 +194,6 @@ static int ssw101b_status_show(struct seq_file *seq, void *v)
 		   priv->long_frame_max_tx_count);
 	seq_printf(seq, "Short retr: %d\n",
 		   priv->short_frame_max_tx_count);
-	spin_lock_bh(&priv->tx_policy_cache.lock);
-	i = 0;
-	list_for_each(item, &priv->tx_policy_cache.used)
-		++i;
-	spin_unlock_bh(&priv->tx_policy_cache.lock);
-	seq_printf(seq, "RC in use:  %d\n", i);
 
 	seq_puts(seq, "\n");
 	for (i = 0; i < 4; ++i) {

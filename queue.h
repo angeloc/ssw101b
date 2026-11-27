@@ -57,8 +57,8 @@ struct ssw101b_txpriv {
 	u8 link_id;
 	u8 raw_link_id;
 	u8 tid;
-	u8 rate_id;
 	u8 offset;
+	bool queued;
 };
 
 int ssw101b_queue_stats_init(struct ssw101b_queue_stats *stats,

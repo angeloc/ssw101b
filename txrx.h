@@ -18,43 +18,12 @@
 /* extern */ struct wsm_tx_confirm;
 /* extern */ struct ssw101b_txpriv;
 
-struct tx_policy {
-	union {
-		__le32 tbl[3];
-		u8 raw[12];
-	};
-	u8  defined;
-	u8  usage_count;
-	u8  retry_count;
-	u8  uploaded;
-};
-
-struct tx_policy_cache_entry {
-	struct tx_policy policy;
-	struct list_head link;
-};
-
-#define TX_POLICY_CACHE_SIZE	(8)
-struct tx_policy_cache {
-	struct tx_policy_cache_entry cache[TX_POLICY_CACHE_SIZE];
-	struct list_head used;
-	struct list_head free;
-	spinlock_t lock; /* Protect policy cache */
-};
-
-/* ******************************************************************** */
-/* TX policy cache							*/
-/* Intention of TX policy cache is an overcomplicated WSM API.
- * Device does not accept per-PDU tx retry sequence.
- * It uses "tx retry policy id" instead, so driver code has to sync
- * linux tx retry sequences with a retry policy table in the device.
- */
-void tx_policy_init(struct ssw101b_common *priv);
-void tx_policy_upload_work(struct work_struct *work);
-void tx_policy_clean(struct ssw101b_common *priv);
-
 /* ******************************************************************** */
 /* TX implementation							*/
+
+/* Indexes in the bitrate table of the band */
+#define SSW101B_CCK_RATES	0x0000000f
+#define SSW101B_FIRST_OFDM_RATE	4
 
 u32 ssw101b_rate_mask_to_wsm(struct ssw101b_common *priv,
 			       u32 rates);

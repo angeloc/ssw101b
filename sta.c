@@ -127,7 +127,6 @@ void ssw101b_stop(struct ieee80211_hw *dev, bool suspend)
 	for (i = 0; i < 4; i++)
 		ssw101b_queue_clear(&priv->tx_queue[i]);
 	mutex_unlock(&priv->conf_mutex);
-	tx_policy_clean(priv);
 
 	/* HACK! */
 	if (atomic_xchg(&priv->tx_lock, 1) != 1)
@@ -420,13 +419,10 @@ int ssw101b_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 		pr_debug("[STA] Retry limits: %d (long), %d (short).\n",
 			 conf->long_frame_max_tx_count,
 			 conf->short_frame_max_tx_count);
-		spin_lock_bh(&priv->tx_policy_cache.lock);
 		priv->long_frame_max_tx_count = conf->long_frame_max_tx_count;
 		priv->short_frame_max_tx_count =
 			(conf->short_frame_max_tx_count < 0x0F) ?
 			conf->short_frame_max_tx_count : 0x0F;
-		priv->hw->max_rate_tries = priv->short_frame_max_tx_count;
-		spin_unlock_bh(&priv->tx_policy_cache.lock);
 	}
 	mutex_unlock(&priv->conf_mutex);
 	up(&priv->scan.lock);

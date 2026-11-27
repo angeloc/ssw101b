@@ -236,9 +236,6 @@ struct ssw101b_common {
 	int			delayed_link_loss;
 	struct work_struct	bss_params_work;
 
-	/* TX rate policy cache */
-	struct tx_policy_cache tx_policy_cache;
-	struct work_struct tx_policy_upload_work;
 
 	/* legacy PS mode switch in suspend */
 	int			ps_mode_switch_in_progress;

@@ -385,6 +385,7 @@ static int wsm_tx_confirm(struct ssw101b_common *priv,
 	tx_confirm.flags = WSM_GET16(buf);
 	tx_confirm.media_delay = WSM_GET32(buf);
 	tx_confirm.tx_queue_delay = WSM_GET32(buf);
+	tx_confirm.local = false;
 
 	ssw101b_tx_confirm_cb(priv, link_id, &tx_confirm);
 	return 0;
@@ -1761,10 +1762,6 @@ int wsm_get_tx(struct ssw101b_common *priv, u8 **data,
 					       tx_info, txpriv, queue))
 				continue;  /* Handled by WSM */
 
-			wsm->hdr.id &= __cpu_to_le16(
-				~WSM_TX_LINK_ID(WSM_TX_LINK_ID_MAX));
-			wsm->hdr.id |= cpu_to_le16(
-				WSM_TX_LINK_ID(txpriv->raw_link_id));
 			priv->pspoll_mask &= ~BIT(txpriv->raw_link_id);
 
 			*data = (u8 *)wsm;
@@ -1796,7 +1793,7 @@ int wsm_get_tx(struct ssw101b_common *priv, u8 **data,
 			}
 
 			pr_debug("[WSM] >>> 0x%.4X (%zu) %p %c\n",
-				 0x0004, *tx_len, *data,
+				 WSM_TX_REQ_ID, *tx_len, *data,
 				 wsm->more ? 'M' : ' ');
 			++count;
 			break;
