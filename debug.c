@@ -100,7 +100,7 @@ static int ssw101b_status_show(struct seq_file *seq, void *v)
 	struct ssw101b_common *priv = seq->private;
 	struct ssw101b_debug_priv *d = &priv->debug;
 
-	seq_puts(seq,   "CW1200 Wireless LAN driver status\n");
+	seq_puts(seq,   "SSW101B Wireless LAN driver status\n");
 	seq_printf(seq, "Hardware:   %d.%d\n",
 		   priv->wsm_caps.hw_id,
 		   priv->wsm_caps.hw_subid);

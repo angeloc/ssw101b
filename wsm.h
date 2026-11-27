@@ -1340,6 +1340,9 @@ struct wsm_mib_counters_table {
 	__le32 tx_packets;
 	__le32 rx_packets;
 	__le32 rx_packet_errors;
+	__le32 rts_success;
+	__le32 rts_failures;
+	__le32 rx_frames_success;
 	__le32 rx_decryption_failures;
 	__le32 rx_mic_failures;
 	__le32 rx_no_key_failures;
@@ -1349,14 +1352,12 @@ struct wsm_mib_counters_table {
 	__le32 tx_frames_retried;
 	__le32 tx_frames_multi_retried;
 	__le32 rx_frame_duplicates;
-	__le32 rts_success;
-	__le32 rts_failures;
 	__le32 ack_failures;
 	__le32 rx_multicast_frames;
-	__le32 rx_frames_success;
 	__le32 rx_cmac_icv_errors;
 	__le32 rx_cmac_replays;
 	__le32 rx_mgmt_ccmp_replays;
+	__le32 rx_bip_mic_errors;
 } __packed;
 
 static inline int wsm_get_counters_table(struct ssw101b_common *priv,
