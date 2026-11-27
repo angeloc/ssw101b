@@ -23,7 +23,7 @@ static inline void ssw101b_debug_txed_agg(struct ssw101b_common *priv)
 }
 
 static inline void ssw101b_debug_txed_multi(struct ssw101b_common *priv,
-					   int count)
+					    int count)
 {
 	++priv->debug.tx_multi;
 	priv->debug.tx_multi_frames += count;
@@ -55,7 +55,7 @@ static inline void ssw101b_debug_tx_burst(struct ssw101b_common *priv)
 }
 
 static inline void ssw101b_debug_ba(struct ssw101b_common *priv,
-				   int ba_cnt, int ba_acc,
+				    int ba_cnt, int ba_acc,
 				   int ba_cnt_rx, int ba_acc_rx)
 {
 	priv->debug.ba_cnt = ba_cnt;

@@ -91,10 +91,11 @@ static int wsm_cmd_send(struct ssw101b_common *priv,
 /* WSM API implementation						*/
 
 static int wsm_generic_confirm(struct ssw101b_common *priv,
-			     void *arg,
+			       void *arg,
 			     struct wsm_buf *buf)
 {
 	u32 status = WSM_GET32(buf);
+
 	if (status != WSM_STATUS_SUCCESS)
 		return -EINVAL;
 	return 0;
@@ -221,7 +222,7 @@ struct wsm_mib {
 };
 
 int wsm_read_mib(struct ssw101b_common *priv, u16 mib_id, void *_buf,
-			size_t buf_size)
+		 size_t buf_size)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -250,6 +251,7 @@ static int wsm_read_mib_confirm(struct ssw101b_common *priv,
 				struct wsm_buf *buf)
 {
 	u16 size;
+
 	if (WARN_ON(WSM_GET32(buf) != WSM_STATUS_SUCCESS))
 		return -EINVAL;
 
@@ -272,7 +274,7 @@ underflow:
 /* ******************************************************************** */
 
 int wsm_write_mib(struct ssw101b_common *priv, u16 mib_id, void *_buf,
-			size_t buf_size)
+		  size_t buf_size)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -299,7 +301,7 @@ nomem:
 }
 
 static int wsm_write_mib_confirm(struct ssw101b_common *priv,
-				struct wsm_mib *arg,
+				 struct wsm_mib *arg,
 				struct wsm_buf *buf)
 {
 	return wsm_generic_confirm(priv, arg, buf);
@@ -364,13 +366,13 @@ int wsm_stop_scan(struct ssw101b_common *priv)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
+
 	wsm_cmd_lock(priv);
 	ret = wsm_cmd_send(priv, buf, NULL,
 			   WSM_STOP_SCAN_REQ_ID, WSM_CMD_TIMEOUT);
 	wsm_cmd_unlock(priv);
 	return ret;
 }
-
 
 static int wsm_tx_confirm(struct ssw101b_common *priv,
 			  struct wsm_buf *buf,
@@ -451,6 +453,7 @@ int wsm_join(struct ssw101b_common *priv, struct wsm_join *arg)
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
 	struct wsm_join_cnf resp;
+
 	wsm_cmd_lock(priv);
 
 	WSM_PUT8(buf, arg->mode);
@@ -555,7 +558,7 @@ nomem:
 /* ******************************************************************** */
 
 int wsm_set_tx_queue_params(struct ssw101b_common *priv,
-		const struct wsm_set_tx_queue_params *arg, u8 id)
+			    const struct wsm_set_tx_queue_params *arg, u8 id)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -584,7 +587,7 @@ nomem:
 /* ******************************************************************** */
 
 int wsm_set_edca_params(struct ssw101b_common *priv,
-				const struct wsm_edca_params *arg)
+			const struct wsm_edca_params *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -636,6 +639,7 @@ int wsm_set_pm(struct ssw101b_common *priv, const struct wsm_set_pm *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
+
 	priv->ps_mode_switch_in_progress = 1;
 
 	wsm_cmd_lock(priv);
@@ -782,7 +786,7 @@ const char * const ssw101b_fw_types[] = {
 };
 
 static int wsm_startup_indication(struct ssw101b_common *priv,
-					struct wsm_buf *buf)
+				  struct wsm_buf *buf)
 {
 	unsigned int i;
 
@@ -880,7 +884,7 @@ static int wsm_receive_indication(struct ssw101b_common *priv,
 	if (!rx.status && ieee80211_is_deauth(fctl)) {
 		if (priv->join_status == SSW101B_JOIN_STATUS_STA) {
 			/* Shedule unjoin work */
-			pr_debug("[WSM] Issue unjoin command (RX).\n");
+			wiphy_dbg(priv->hw->wiphy, "[WSM] Issue unjoin command (RX).\n");
 			wsm_lock_tx_async(priv);
 			if (queue_work(priv->workqueue,
 				       &priv->unjoin_work) <= 0)
@@ -914,8 +918,8 @@ static int wsm_event_indication(struct ssw101b_common *priv, struct wsm_buf *buf
 	event->evt.id = WSM_GET32(buf);
 	event->evt.data = WSM_GET32(buf);
 
-	pr_debug("[WSM] Event: %d(%d)\n",
-		 event->evt.id, event->evt.data);
+	wiphy_dbg(priv->hw->wiphy, "[WSM] Event: %d(%d)\n",
+		  event->evt.id, event->evt.data);
 
 	spin_lock(&priv->event_queue_lock);
 	first = list_empty(&priv->event_queue);
@@ -947,6 +951,7 @@ static int wsm_scan_started(struct ssw101b_common *priv, void *arg,
 			    struct wsm_buf *buf)
 {
 	u32 status = WSM_GET32(buf);
+
 	if (status != WSM_STATUS_SUCCESS) {
 		ssw101b_scan_failed_cb(priv);
 		return -EINVAL;
@@ -962,6 +967,7 @@ static int wsm_scan_complete_indication(struct ssw101b_common *priv,
 					struct wsm_buf *buf)
 {
 	struct wsm_scan_complete arg;
+
 	arg.status = WSM_GET32(buf);
 	arg.psm = WSM_GET8(buf);
 	arg.num_channels = WSM_GET8(buf);
@@ -984,8 +990,8 @@ static int wsm_ba_timeout_indication(struct ssw101b_common *priv,
 	WSM_GET8(buf);
 	WSM_GET(buf, addr, ETH_ALEN);
 
-	pr_info("BlockACK timeout, tid %d, addr %pM\n",
-		tid, addr);
+	wiphy_info(priv->hw->wiphy, "BlockACK timeout, tid %d, addr %pM\n",
+		   tid, addr);
 
 	return 0;
 
@@ -1012,7 +1018,6 @@ static int wsm_suspend_resume_indication(struct ssw101b_common *priv,
 underflow:
 	return -EINVAL;
 }
-
 
 /* ******************************************************************** */
 /* WSM TX								*/
@@ -1042,11 +1047,11 @@ static int wsm_cmd_send(struct ssw101b_common *priv,
 
 	if (cmd == WSM_WRITE_MIB_REQ_ID ||
 	    cmd == WSM_READ_MIB_REQ_ID)
-		pr_debug("[WSM] >>> 0x%.4X [MIB: 0x%.4X] (%zu)\n",
-			 cmd, __le16_to_cpu(*(__le16 *)&buf->begin[sizeof(*hdr)]),
+		wiphy_dbg(priv->hw->wiphy, "[WSM] >>> 0x%.4X [MIB: 0x%.4X] (%zu)\n",
+			  cmd, __le16_to_cpu(*(__le16 *)&buf->begin[sizeof(*hdr)]),
 			 buf_len);
 	else
-		pr_debug("[WSM] >>> 0x%.4X (%zu)\n", cmd, buf_len);
+		wiphy_dbg(priv->hw->wiphy, "[WSM] >>> 0x%.4X (%zu)\n", cmd, buf_len);
 
 	/* Fill HI message header */
 	/* BH will add the flag and the sequence number */
@@ -1124,7 +1129,7 @@ void wsm_lock_tx(struct ssw101b_common *priv)
 	wsm_cmd_lock(priv);
 	if (atomic_inc_return(&priv->tx_lock) == 1) {
 		if (wsm_flush_tx(priv))
-			pr_debug("[WSM] TX is locked.\n");
+			wiphy_dbg(priv->hw->wiphy, "[WSM] TX is locked.\n");
 	}
 	wsm_cmd_unlock(priv);
 }
@@ -1132,7 +1137,7 @@ void wsm_lock_tx(struct ssw101b_common *priv)
 void wsm_lock_tx_async(struct ssw101b_common *priv)
 {
 	if (atomic_inc_return(&priv->tx_lock) == 1)
-		pr_debug("[WSM] TX is locked (async).\n");
+		wiphy_dbg(priv->hw->wiphy, "[WSM] TX is locked (async).\n");
 }
 
 bool wsm_flush_tx(struct ssw101b_common *priv)
@@ -1154,7 +1159,7 @@ bool wsm_flush_tx(struct ssw101b_common *priv)
 
 	if (priv->bh_error) {
 		/* In case of failure do not wait for magic. */
-		pr_err("[WSM] Fatal error occurred, will not flush TX.\n");
+		wiphy_err(priv->hw->wiphy, "[WSM] Fatal error occurred, will not flush TX.\n");
 		return false;
 	} else {
 		/* Get a timestamp of "oldest" frame */
@@ -1185,13 +1190,14 @@ bool wsm_flush_tx(struct ssw101b_common *priv)
 void wsm_unlock_tx(struct ssw101b_common *priv)
 {
 	int tx_lock;
+
 	tx_lock = atomic_dec_return(&priv->tx_lock);
 	BUG_ON(tx_lock < 0);
 
 	if (tx_lock == 0) {
 		if (!priv->bh_error)
 			ssw101b_bh_wakeup(priv);
-		pr_debug("[WSM] TX is unlocked.\n");
+		wiphy_dbg(priv->hw->wiphy, "[WSM] TX is unlocked.\n");
 	}
 }
 
@@ -1228,7 +1234,7 @@ int wsm_handle_exception(struct ssw101b_common *priv, u8 *data, size_t len)
 	else
 		wiphy_err(priv->hw->wiphy,
 			  "Firmware assert at %.*s, line %d\n",
-			  (int) sizeof(fname), fname, reg[1]);
+			  (int)sizeof(fname), fname, reg[1]);
 
 	for (i = 0; i < 12; i += 4)
 		wiphy_err(priv->hw->wiphy,
@@ -1268,8 +1274,8 @@ int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 	wsm_buf.data = (u8 *)&wsm[1];
 	wsm_buf.end = &wsm_buf.begin[__le16_to_cpu(wsm->len)];
 
-	pr_debug("[WSM] <<< 0x%.4X (%td)\n", id,
-		 wsm_buf.end - wsm_buf.begin);
+	wiphy_dbg(priv->hw->wiphy, "[WSM] <<< 0x%.4X (%td)\n", id,
+		  wsm_buf.end - wsm_buf.begin);
 
 	if (id == WSM_TX_CONFIRM_IND_ID) {
 		ret = wsm_tx_confirm(priv, &wsm_buf, link_id);
@@ -1303,7 +1309,7 @@ int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 		case WSM_READ_MIB_RESP_ID:
 			if (wsm_arg)
 				ret = wsm_read_mib_confirm(priv, wsm_arg,
-								&wsm_buf);
+							   &wsm_buf);
 			break;
 		case WSM_WRITE_MIB_RESP_ID:
 			if (wsm_arg)
@@ -1335,7 +1341,7 @@ int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 		case WSM_BEACON_TRANSMIT_RESP_ID:
 		case 0x041B: /* update_ie */
 		case 0x041C: /* map_link */
-			WARN_ON(wsm_arg != NULL);
+			WARN_ON(wsm_arg);
 			ret = wsm_generic_confirm(priv, wsm_arg, &wsm_buf);
 			if (ret)
 				wiphy_warn(priv->hw->wiphy,
@@ -1379,10 +1385,10 @@ int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 			break;
 		case 0x080C:
 			ret = wsm_suspend_resume_indication(priv,
-					link_id, &wsm_buf);
+							    link_id, &wsm_buf);
 			break;
 		default:
-			pr_warn("Unrecognised WSM ID %04x\n", id);
+			wiphy_warn(priv->hw->wiphy, "Unrecognised WSM ID %04x\n", id);
 		}
 	} else {
 		WARN_ON(1);
@@ -1463,7 +1469,7 @@ static bool wsm_handle_tx_data(struct ssw101b_common *priv,
 			action = do_probe;
 		} else if (ieee80211_is_deauth(fctl) &&
 			   priv->mode != NL80211_IFTYPE_AP) {
-			pr_debug("[WSM] Issue unjoin command due to tx deauth.\n");
+			wiphy_dbg(priv->hw->wiphy, "[WSM] Issue unjoin command due to tx deauth.\n");
 			wsm_lock_tx_async(priv);
 			if (queue_work(priv->workqueue,
 				       &priv->unjoin_work) <= 0)
@@ -1483,7 +1489,7 @@ static bool wsm_handle_tx_data(struct ssw101b_common *priv,
 		 * The easiest way to get it back is to convert
 		 * probe request into WSM start_scan command.
 		 */
-		pr_debug("[WSM] Convert probe request to scan.\n");
+		wiphy_dbg(priv->hw->wiphy, "[WSM] Convert probe request to scan.\n");
 		wsm_lock_tx_async(priv);
 		priv->pending_frame_id = wsm->packet_id;
 		if (queue_delayed_work(priv->workqueue,
@@ -1492,12 +1498,12 @@ static bool wsm_handle_tx_data(struct ssw101b_common *priv,
 		handled = true;
 		break;
 	case do_drop:
-		pr_debug("[WSM] Drop frame (0x%.4X).\n", fctl);
+		wiphy_dbg(priv->hw->wiphy, "[WSM] Drop frame (0x%.4X).\n", fctl);
 		BUG_ON(ssw101b_queue_remove(queue, wsm->packet_id));
 		handled = true;
 		break;
 	case do_wep:
-		pr_debug("[WSM] Issue set_default_wep_key.\n");
+		wiphy_dbg(priv->hw->wiphy, "[WSM] Issue set_default_wep_key.\n");
 		wsm_lock_tx_async(priv);
 		priv->wep_default_key_id = tx_info->control.hw_key->keyidx;
 		priv->pending_frame_id = wsm->packet_id;
@@ -1506,7 +1512,7 @@ static bool wsm_handle_tx_data(struct ssw101b_common *priv,
 		handled = true;
 		break;
 	case do_tx:
-		pr_debug("[WSM] Transmit frame.\n");
+		wiphy_dbg(priv->hw->wiphy, "[WSM] Transmit frame.\n");
 		break;
 	default:
 		/* Do nothing */
@@ -1516,12 +1522,12 @@ static bool wsm_handle_tx_data(struct ssw101b_common *priv,
 }
 
 static int ssw101b_get_prio_queue(struct ssw101b_common *priv,
-				 u32 link_id_map, int *total)
+				  u32 link_id_map, int *total)
 {
 	static const int urgent = BIT(SSW101B_LINK_ID_AFTER_DTIM) |
 		BIT(SSW101B_LINK_ID_UAPSD);
 	struct wsm_edca_queue_params *edca;
-	unsigned score, best = -1;
+	unsigned int score, best = -1;
 	int winner = -1;
 	int queued;
 	int i;
@@ -1529,7 +1535,7 @@ static int ssw101b_get_prio_queue(struct ssw101b_common *priv,
 	/* search for a winner using edca params */
 	for (i = 0; i < 4; ++i) {
 		queued = ssw101b_queue_get_num_queued(&priv->tx_queue[i],
-				link_id_map);
+						      link_id_map);
 		if (!queued)
 			continue;
 		*total += queued;
@@ -1570,7 +1576,7 @@ static int wsm_get_tx_queue_and_mask(struct ssw101b_common *priv,
 	if (priv->tx_multicast) {
 		tx_allowed_mask = BIT(SSW101B_LINK_ID_AFTER_DTIM);
 		idx = ssw101b_get_prio_queue(priv,
-				tx_allowed_mask, &total);
+					     tx_allowed_mask, &total);
 		if (idx >= 0) {
 			*more = total > 1;
 			goto found;
@@ -1587,7 +1593,7 @@ static int wsm_get_tx_queue_and_mask(struct ssw101b_common *priv,
 		tx_allowed_mask |= BIT(SSW101B_LINK_ID_AFTER_DTIM);
 	}
 	idx = ssw101b_get_prio_queue(priv,
-			tx_allowed_mask, &total);
+				     tx_allowed_mask, &total);
 	if (idx < 0)
 		return -ENOENT;
 
@@ -1649,7 +1655,7 @@ int wsm_get_tx(struct ssw101b_common *priv, u8 **data,
 				break;
 
 			if (ssw101b_queue_get(queue,
-					     tx_allowed_mask,
+					      tx_allowed_mask,
 					     &wsm, &tx_info, &txpriv))
 				continue;
 
@@ -1687,8 +1693,8 @@ int wsm_get_tx(struct ssw101b_common *priv, u8 **data,
 					cpu_to_le16(IEEE80211_FCTL_MOREDATA);
 			}
 
-			pr_debug("[WSM] >>> 0x%.4X (%zu) %p %c\n",
-				 WSM_TX_REQ_ID, *tx_len, *data,
+			wiphy_dbg(priv->hw->wiphy, "[WSM] >>> 0x%.4X (%zu) %p %c\n",
+				  WSM_TX_REQ_ID, *tx_len, *data,
 				 wsm->more ? 'M' : ' ');
 			++count;
 			break;

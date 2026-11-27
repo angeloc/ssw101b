@@ -31,7 +31,6 @@ static const char * const ssw101b_debug_preamble[] = {
 	"long on 1 and 2 Mbps",
 };
 
-
 static const char * const ssw101b_debug_link_id[] = {
 	"OFF",
 	"REQ",
@@ -66,9 +65,10 @@ static const char *ssw101b_debug_mode(int mode)
 }
 
 static void ssw101b_queue_status_show(struct seq_file *seq,
-				     struct ssw101b_queue *q)
+				      struct ssw101b_queue *q)
 {
 	int i;
+
 	seq_printf(seq, "Queue       %d:\n", q->queue_id);
 	seq_printf(seq, "  capacity: %zu\n", q->capacity);
 	seq_printf(seq, "  queued:   %zu\n", q->num_queued);
@@ -83,11 +83,12 @@ static void ssw101b_queue_status_show(struct seq_file *seq,
 }
 
 static void ssw101b_debug_print_map(struct seq_file *seq,
-				   struct ssw101b_common *priv,
+				    struct ssw101b_common *priv,
 				   const char *label,
 				   u32 map)
 {
 	int i;
+
 	seq_printf(seq, "%s0-> ", label);
 	for (i = 0; i < priv->tx_queue_stats.map_capacity; ++i)
 		seq_printf(seq, "%s ", (map & BIT(i)) ? "**" : "..");
@@ -150,6 +151,7 @@ static int ssw101b_status_show(struct seq_file *seq, void *v)
 
 	if (priv->join_status == SSW101B_JOIN_STATUS_STA) {
 		static const char *pm_mode = "unknown";
+
 		switch (priv->powersave_mode.mode) {
 		case WSM_PSM_ACTIVE:
 			pm_mode = "off";
@@ -199,11 +201,11 @@ static int ssw101b_status_show(struct seq_file *seq, void *v)
 	}
 
 	ssw101b_debug_print_map(seq, priv, "Link map:   ",
-			       priv->link_id_map);
+				priv->link_id_map);
 	ssw101b_debug_print_map(seq, priv, "Asleep map: ",
-			       priv->sta_asleep_mask);
+				priv->sta_asleep_mask);
 	ssw101b_debug_print_map(seq, priv, "PSPOLL map: ",
-			       priv->pspoll_mask);
+				priv->pspoll_mask);
 
 	seq_puts(seq, "\n");
 
@@ -315,7 +317,6 @@ static int ssw101b_counters_show(struct seq_file *seq, void *v)
 }
 
 DEFINE_SHOW_ATTRIBUTE(ssw101b_counters);
-
 
 void ssw101b_debug_init(struct ssw101b_common *priv)
 {

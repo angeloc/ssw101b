@@ -62,11 +62,11 @@ struct ssw101b_txpriv {
 };
 
 int ssw101b_queue_stats_init(struct ssw101b_queue_stats *stats,
-			    size_t map_capacity,
+			     size_t map_capacity,
 			    ssw101b_queue_skb_dtor_t skb_dtor,
 			    struct ssw101b_common *priv);
 int ssw101b_queue_init(struct ssw101b_queue *queue,
-		      struct ssw101b_queue_stats *stats,
+		       struct ssw101b_queue_stats *stats,
 		      u8 queue_id,
 		      size_t capacity,
 		      unsigned long ttl);
@@ -75,29 +75,29 @@ void ssw101b_queue_stats_deinit(struct ssw101b_queue_stats *stats);
 void ssw101b_queue_deinit(struct ssw101b_queue *queue);
 
 size_t ssw101b_queue_get_num_queued(struct ssw101b_queue *queue,
-				   u32 link_id_map);
+				    u32 link_id_map);
 int ssw101b_queue_put(struct ssw101b_queue *queue,
-		     struct sk_buff *skb,
+		      struct sk_buff *skb,
 		     struct ssw101b_txpriv *txpriv);
 int ssw101b_queue_get(struct ssw101b_queue *queue,
-		     u32 link_id_map,
+		      u32 link_id_map,
 		     struct wsm_tx **tx,
 		     struct ieee80211_tx_info **tx_info,
 		     const struct ssw101b_txpriv **txpriv);
 int ssw101b_queue_requeue(struct ssw101b_queue *queue, u32 packet_id);
 int ssw101b_queue_remove(struct ssw101b_queue *queue,
-			u32 packet_id);
+			 u32 packet_id);
 int ssw101b_queue_get_skb(struct ssw101b_queue *queue, u32 packet_id,
-			 struct sk_buff **skb,
+			  struct sk_buff **skb,
 			 const struct ssw101b_txpriv **txpriv);
 void ssw101b_queue_lock(struct ssw101b_queue *queue);
 void ssw101b_queue_unlock(struct ssw101b_queue *queue);
 bool ssw101b_queue_get_xmit_timestamp(struct ssw101b_queue *queue,
-				     unsigned long *timestamp,
+				      unsigned long *timestamp,
 				     u32 pending_frame_id);
 
 bool ssw101b_queue_stats_is_empty(struct ssw101b_queue_stats *stats,
-				 u32 link_id_map);
+				  u32 link_id_map);
 
 static inline u8 ssw101b_queue_get_queue_id(u32 packet_id)
 {

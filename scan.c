@@ -44,7 +44,7 @@ static int ssw101b_scan_start(struct ssw101b_common *priv, struct wsm_scan *scan
 }
 
 int ssw101b_hw_scan(struct ieee80211_hw *hw,
-		   struct ieee80211_vif *vif,
+		    struct ieee80211_vif *vif,
 		   struct ieee80211_scan_request *hw_req)
 {
 	struct ssw101b_common *priv = hw->priv;
@@ -71,7 +71,7 @@ int ssw101b_hw_scan(struct ieee80211_hw *hw,
 		return -EINVAL;
 
 	frame.skb = ieee80211_probereq_get(hw, priv->vif->addr, NULL, 0,
-		req->ie_len);
+					   req->ie_len);
 	if (!frame.skb)
 		return -ENOMEM;
 
@@ -107,6 +107,7 @@ int ssw101b_hw_scan(struct ieee80211_hw *hw,
 
 	for (i = 0; i < req->n_ssids; ++i) {
 		struct wsm_ssid *dst = &priv->scan.ssids[priv->scan.n_ssids];
+
 		memcpy(&dst->ssid[0], req->ssids[i].ssid, sizeof(dst->ssid));
 		dst->length = req->ssids[i].ssid_len;
 		++priv->scan.n_ssids;
@@ -137,6 +138,7 @@ void ssw101b_scan_work(struct work_struct *work)
 		if (priv->join_status == SSW101B_JOIN_STATUS_STA &&
 		    !(priv->powersave_mode.mode & WSM_PSM_PS)) {
 			struct wsm_set_pm pm = priv->powersave_mode;
+
 			pm.mode = WSM_PSM_PS;
 			ssw101b_set_pm(priv, &pm);
 		} else if (priv->join_status == SSW101B_JOIN_STATUS_MONITOR) {
@@ -178,6 +180,7 @@ void ssw101b_scan_work(struct work_struct *work)
 		return;
 	} else {
 		struct ieee80211_channel *first = *priv->scan.curr;
+
 		for (it = priv->scan.curr + 1, i = 1;
 		     it != priv->scan.end && i < WSM_SCAN_MAX_NUM_OF_CHANNELS;
 		     ++it, ++i) {
@@ -245,7 +248,6 @@ fail:
 	priv->scan.curr = priv->scan.end;
 	mutex_unlock(&priv->conf_mutex);
 	queue_work(priv->workqueue, &priv->scan.work);
-	return;
 }
 
 static void ssw101b_scan_restart_delayed(struct ssw101b_common *priv)
@@ -292,9 +294,8 @@ void ssw101b_scan_failed_cb(struct ssw101b_common *priv)
 	}
 }
 
-
 void ssw101b_scan_complete_cb(struct ssw101b_common *priv,
-				struct wsm_scan_complete *arg)
+			      struct wsm_scan_complete *arg)
 {
 	if (priv->mode == NL80211_IFTYPE_UNSPECIFIED)
 		/* STA is stopped. */
@@ -368,7 +369,7 @@ void ssw101b_probe_work(struct work_struct *work)
 
 	/* Make sure we still have a pending probe req */
 	if (ssw101b_queue_get_skb(queue,	priv->pending_frame_id,
-				 &frame.skb, &txpriv)) {
+				  &frame.skb, &txpriv)) {
 		up(&priv->scan.lock);
 		mutex_unlock(&priv->conf_mutex);
 		wsm_unlock_tx(priv);
@@ -432,6 +433,4 @@ void ssw101b_probe_work(struct work_struct *work)
 		up(&priv->scan.lock);
 		wsm_unlock_tx(priv);
 	}
-
-	return;
 }

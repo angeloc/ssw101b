@@ -205,33 +205,33 @@ struct ssw101b_common;
 #define WSM_TX_STATUS_REQUEUE		(BIT(1))
 
 /* Normal Ack */
-#define WSM_TX_STATUS_NORMAL_ACK	(0<<2)
+#define WSM_TX_STATUS_NORMAL_ACK	(0 << 2)
 
 /* No Ack */
-#define WSM_TX_STATUS_NO_ACK		(1<<2)
+#define WSM_TX_STATUS_NO_ACK		BIT(2)
 
-/* No explicit acknowledgement */
-#define WSM_TX_STATUS_NO_EXPLICIT_ACK	(2<<2)
+/* No explicit acknowledgment */
+#define WSM_TX_STATUS_NO_EXPLICIT_ACK	(2 << 2)
 
 /* Block Ack */
 /* Only valid for WSM_SUCCESS status. */
-#define WSM_TX_STATUS_BLOCK_ACK		(3<<2)
+#define WSM_TX_STATUS_BLOCK_ACK		(3 << 2)
 
 /* RX status */
 /* Unencrypted */
-#define WSM_RX_STATUS_UNENCRYPTED	(0<<0)
+#define WSM_RX_STATUS_UNENCRYPTED	(0 << 0)
 
 /* WEP */
-#define WSM_RX_STATUS_WEP		(1<<0)
+#define WSM_RX_STATUS_WEP		BIT(0)
 
 /* TKIP */
-#define WSM_RX_STATUS_TKIP		(2<<0)
+#define WSM_RX_STATUS_TKIP		(2 << 0)
 
 /* AES */
-#define WSM_RX_STATUS_AES		(3<<0)
+#define WSM_RX_STATUS_AES		(3 << 0)
 
 /* WAPI */
-#define WSM_RX_STATUS_WAPI		(4<<0)
+#define WSM_RX_STATUS_WAPI		(4 << 0)
 
 /* Macro to fetch encryption subfield. */
 #define WSM_RX_STATUS_ENCRYPTION(status) ((status) & 0x07)
@@ -684,15 +684,15 @@ struct wsm_tx_power_range {
 };
 
 struct wsm_configuration {
-	/* [in] */ u32 dot11MaxTransmitMsduLifeTime;
-	/* [in] */ u32 dot11MaxReceiveLifeTime;
-	/* [in] */ u32 dot11RtsThreshold;
-	/* [in, out] */ u8 *dot11StationId;
-	/* [in] */ const void *dpdData;
-	/* [in] */ size_t dpdData_size;
-	/* [out] */ u8 dot11FrequencyBandsSupported;
-	/* [out] */ u32 supportedRateMask;
-	/* [out] */ struct wsm_tx_power_range txPowerRange[2];
+	u32 dot11MaxTransmitMsduLifeTime;
+	u32 dot11MaxReceiveLifeTime;
+	u32 dot11RtsThreshold;
+	u8 *dot11StationId;
+	const void *dpdData;
+	size_t dpdData_size;
+	u8 dot11FrequencyBandsSupported;
+	u32 supportedRateMask;
+	struct wsm_tx_power_range txPowerRange[2];
 };
 
 int wsm_firmware_check(struct ssw101b_common *priv);
@@ -704,8 +704,8 @@ int wsm_configuration(struct ssw101b_common *priv,
 #define WSM_RESET_REQ_ID 0x000A
 #define WSM_RESET_RESP_ID 0x040A
 struct wsm_reset {
-	/* [in] */ int link_id;
-	/* [in] */ bool reset_statistics;
+	int link_id;
+	bool reset_statistics;
 };
 
 int wsm_reset(struct ssw101b_common *priv, const struct wsm_reset *arg);
@@ -819,7 +819,7 @@ struct wsm_tx_confirm {
 	u8 tx_rate;
 
 	/* The number of times the frame was transmitted */
-	/* without receiving an acknowledgement. */
+	/* without receiving an acknowledgment. */
 	u8 ack_failures;
 
 	/* WSM_TX_STATUS_... */
@@ -919,13 +919,13 @@ struct wsm_rx {
 /* 3.17 */
 struct wsm_event {
 	/* WSM_STATUS_... */
-	/* [out] */ u32 id;
+	u32 id;
 
 	/* Indication parameters. */
 	/* For error indication, this shall be a 32-bit WSM status. */
 	/* For RCPI or RSSI indication, this should be an 8-bit */
 	/* RCPI or RSSI value. */
-	/* [out] */ u32 data;
+	u32 data;
 };
 
 struct ssw101b_wsm_event {
@@ -934,7 +934,7 @@ struct ssw101b_wsm_event {
 };
 
 /* 3.18 - 3.22 */
-/* Measurement. Skipped for now. Irrelevent. */
+/* Measurement. Skipped for now. Irrelevant. */
 
 typedef void (*wsm_event_cb) (struct ssw101b_common *priv,
 			      struct wsm_event *arg);
@@ -1004,7 +1004,6 @@ struct wsm_join_cnf {
 };
 
 int wsm_join(struct ssw101b_common *priv, struct wsm_join *arg);
-
 
 /* 3.25 */
 #define WSM_SET_PM_REQ_ID 0x0010
@@ -1137,7 +1136,6 @@ struct wsm_tx_queue_params {
 	struct wsm_set_tx_queue_params params[4];
 };
 
-
 #define WSM_TX_QUEUE_SET(queue_params, queue, ack_policy, allowed_time,\
 		max_life_time)	\
 do {							\
@@ -1195,50 +1193,50 @@ int wsm_set_edca_params(struct ssw101b_common *priv,
 			const struct wsm_edca_params *arg);
 
 /* 3.38 */
-/* Set-System info. Skipped for now. Irrelevent. */
+/* Set-System info. Skipped for now. Irrelevant. */
 
 #define WSM_START_REQ_ID 0x0017
 #define WSM_START_RESP_ID 0x0417
 
 struct wsm_start {
 	/* WSM_START_MODE_... */
-	/* [in] */ u8 mode;
+	u8 mode;
 
 	/* WSM_PHY_BAND_... */
-	/* [in] */ u8 band;
+	u8 band;
 
 	/* Channel number */
-	/* [in] */ u16 channel_number;
+	u16 channel_number;
 
 	/* Client Traffic window in units of TU */
 	/* Valid only when mode == ..._P2P */
-	/* [in] */ u32 ct_window;
+	u32 ct_window;
 
 	/* Interval between two consecutive */
 	/* beacon transmissions in TU. */
-	/* [in] */ u32 beacon_interval;
+	u32 beacon_interval;
 
 	/* DTIM period in terms of beacon intervals */
-	/* [in] */ u8 dtim_period;
+	u8 dtim_period;
 
 	/* WSM_JOIN_PREAMBLE_... */
-	/* [in] */ u8 preamble;
+	u8 preamble;
 
 	/* The delay time (in microseconds) period */
 	/* before sending a probe-request. */
-	/* [in] */ u8 probe_delay;
+	u8 probe_delay;
 
 	/* Length of the SSID */
-	/* [in] */ u8 ssid_len;
+	u8 ssid_len;
 
 	/* SSID of the BSS or P2P_GO to be started now. */
-	/* [in] */ u8 ssid[32];
+	u8 ssid[32];
 
 	/* The basic supported rates for the MiniAP. */
-	/* [in] */ u32 basic_rate_set;
+	u32 basic_rate_set;
 
 	/* NL80211_CHAN_... */
-	/* [in] */ u32 channel_type;
+	u32 channel_type;
 };
 
 int wsm_start(struct ssw101b_common *priv, const struct wsm_start *arg);
@@ -1248,7 +1246,7 @@ int wsm_start(struct ssw101b_common *priv, const struct wsm_start *arg);
 
 struct wsm_beacon_transmit {
 	/* 1: enable; 0: disable */
-	/* [in] */ u8 enable_beaconing;
+	u8 enable_beaconing;
 };
 
 int wsm_beacon_transmit(struct ssw101b_common *priv,
@@ -1257,24 +1255,24 @@ int wsm_beacon_transmit(struct ssw101b_common *priv,
 struct wsm_suspend_resume {
 	/* See 3.52 */
 	/* Link ID */
-	/* [out] */ int link_id;
+	int link_id;
 	/* Stop sending further Tx requests down to device for this link */
-	/* [out] */ bool stop;
+	bool stop;
 	/* Transmit multicast Frames */
-	/* [out] */ bool multicast;
+	bool multicast;
 	/* The AC on which Tx to be suspended /resumed. */
 	/* This is applicable only for U-APSD */
 	/* WSM_QUEUE_... */
-	/* [out] */ int queue;
+	int queue;
 };
 
 /* 3.54 Update-IE request. */
 struct wsm_update_ie {
 	/* WSM_UPDATE_IE_... */
-	/* [in] */ u16 what;
-	/* [in] */ u16 count;
-	/* [in] */ u8 *ies;
-	/* [in] */ size_t length;
+	u16 what;
+	u16 count;
+	u8 *ies;
+	size_t length;
 };
 
 int wsm_update_ie(struct ssw101b_common *priv,
@@ -1283,9 +1281,9 @@ int wsm_update_ie(struct ssw101b_common *priv,
 /* 3.56 */
 struct wsm_map_link {
 	/* MAC address of the remote device */
-	/* [in] */ u8 mac_addr[6];
-	/* [in] */ u8 unmap;
-	/* [in] */ u8 link_id;
+	u8 mac_addr[6];
+	u8 unmap;
+	u8 link_id;
 };
 
 int wsm_map_link(struct ssw101b_common *priv, const struct wsm_map_link *arg);
@@ -1297,13 +1295,14 @@ static inline int wsm_set_output_power(struct ssw101b_common *priv,
 				       int power_level)
 {
 	__le32 val = __cpu_to_le32(power_level);
+
 	return wsm_write_mib(priv, WSM_MIB_ID_DOT11_CURRENT_TX_POWER_LEVEL,
 			     &val, sizeof(val));
 }
 
 static inline int wsm_set_beacon_wakeup_period(struct ssw101b_common *priv,
-					       unsigned dtim_interval,
-					       unsigned listen_interval)
+					       unsigned int dtim_interval,
+					       unsigned int listen_interval)
 {
 	struct {
 		u8 numBeaconPeriods;
@@ -1328,7 +1327,7 @@ struct wsm_rcpi_rssi_threshold {
 };
 
 static inline int wsm_set_rcpi_rssi_threshold(struct ssw101b_common *priv,
-					struct wsm_rcpi_rssi_threshold *arg)
+					      struct wsm_rcpi_rssi_threshold *arg)
 {
 	return wsm_write_mib(priv, WSM_MIB_ID_RCPI_RSSI_THRESHOLD, arg,
 			     sizeof(*arg));
@@ -1378,6 +1377,7 @@ static inline int wsm_set_rx_filter(struct ssw101b_common *priv,
 				    const struct wsm_rx_filter *arg)
 {
 	__le32 val = 0;
+
 	if (arg->promiscuous)
 		val |= __cpu_to_le32(BIT(0));
 	if (arg->bssid)
@@ -1426,7 +1426,7 @@ struct wsm_beacon_filter_control {
 };
 
 static inline int wsm_beacon_filter_control(struct ssw101b_common *priv,
-					struct wsm_beacon_filter_control *arg)
+					    struct wsm_beacon_filter_control *arg)
 {
 	struct {
 		__le32 enabled;
@@ -1451,7 +1451,7 @@ struct wsm_operational_mode {
 };
 
 static inline int wsm_set_operational_mode(struct ssw101b_common *priv,
-					const struct wsm_operational_mode *arg)
+					   const struct wsm_operational_mode *arg)
 {
 	u32 mode = arg->power_mode;
 	__le32 val;
@@ -1476,6 +1476,7 @@ static inline int wsm_set_template_frame(struct ssw101b_common *priv,
 {
 	int ret;
 	u8 *p = skb_push(arg->skb, 4);
+
 	p[0] = arg->frame_type;
 	p[1] = arg->rate;
 	((__le16 *)p)[1] = __cpu_to_le16(arg->skb->len - 4);
@@ -1484,7 +1485,6 @@ static inline int wsm_set_template_frame(struct ssw101b_common *priv,
 	return ret;
 }
 
-
 struct wsm_protected_mgmt_policy {
 	bool protectedMgmtEnable;
 	bool unprotectedMgmtFramesAllowed;
@@ -1492,10 +1492,11 @@ struct wsm_protected_mgmt_policy {
 };
 
 static inline int wsm_set_protected_mgmt_policy(struct ssw101b_common *priv,
-		struct wsm_protected_mgmt_policy *arg)
+						struct wsm_protected_mgmt_policy *arg)
 {
 	__le32 val = 0;
 	int ret;
+
 	if (arg->protectedMgmtEnable)
 		val |= __cpu_to_le32(BIT(0));
 	if (arg->unprotectedMgmtFramesAllowed)
@@ -1503,7 +1504,7 @@ static inline int wsm_set_protected_mgmt_policy(struct ssw101b_common *priv,
 	if (arg->encryptionForAuthFrame)
 		val |= __cpu_to_le32(BIT(2));
 	ret = wsm_write_mib(priv, WSM_MIB_ID_PROTECTED_MGMT_POLICY,
-			&val, sizeof(val));
+			    &val, sizeof(val));
 	return ret;
 }
 
@@ -1623,14 +1624,14 @@ struct wsm_group_tx_seq {
 } __packed;
 
 /* 4.39 SetHtProtection - WO */
-#define WSM_DUAL_CTS_PROT_ENB		(1 << 0)
-#define WSM_NON_GREENFIELD_STA_PRESENT  (1 << 1)
+#define WSM_DUAL_CTS_PROT_ENB		BIT(0)
+#define WSM_NON_GREENFIELD_STA_PRESENT  BIT(1)
 #define WSM_HT_PROT_MODE__NO_PROT	(0 << 2)
-#define WSM_HT_PROT_MODE__NON_MEMBER	(1 << 2)
+#define WSM_HT_PROT_MODE__NON_MEMBER	BIT(2)
 #define WSM_HT_PROT_MODE__20_MHZ	(2 << 2)
 #define WSM_HT_PROT_MODE__NON_HT_MIXED	(3 << 2)
-#define WSM_LSIG_TXOP_PROT_FULL		(1 << 4)
-#define WSM_LARGE_L_LENGTH_PROT		(1 << 5)
+#define WSM_LSIG_TXOP_PROT_FULL		BIT(4)
+#define WSM_LARGE_L_LENGTH_PROT		BIT(5)
 
 struct wsm_ht_protection {
 	__le32 flags;
@@ -1732,7 +1733,6 @@ static inline int wsm_set_p2p_ps_modeinfo(struct ssw101b_common *priv,
 }
 
 /* UseMultiTxConfMessage */
-
 
 /* 4.26 SetUpasdInformation */
 struct wsm_uapsd_info {

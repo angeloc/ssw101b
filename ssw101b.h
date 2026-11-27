@@ -44,7 +44,6 @@ struct task_struct;
 #define SSW101B_BLOCK_ACK_HIST		(3)
 #define SSW101B_BLOCK_ACK_INTERVAL	(1 * HZ / SSW101B_BLOCK_ACK_HIST)
 
-
 /* Counters shown in debugfs */
 struct ssw101b_debug_priv {
 	struct dentry *debugfs_phy;
@@ -140,7 +139,7 @@ struct ssw101b_common {
 	struct wsm_set_pm		powersave_mode;
 	struct wsm_set_pm		firmware_ps_mode;
 	int				cqm_rssi_thold;
-	unsigned			cqm_rssi_hyst;
+	unsigned int cqm_rssi_hyst;
 	bool				cqm_use_rssi;
 	int				cqm_beacon_loss_count;
 	u8				long_frame_max_tx_count;
@@ -158,7 +157,6 @@ struct ssw101b_common {
 
 	u8				ba_rx_tid_mask;
 	u8				ba_tx_tid_mask;
-
 
 	struct wsm_p2p_ps_modeinfo	p2p_ps_modeinfo;
 	struct wsm_uapsd_info		uapsd_info;
@@ -199,7 +197,6 @@ struct ssw101b_common {
 	wait_queue_head_t		wsm_startup_done;
 	int                             firmware_ready;
 	atomic_t			tx_lock;
-
 
 	/* WSM Join */
 	enum ssw101b_join_status	join_status;
@@ -244,7 +241,6 @@ struct ssw101b_common {
 	u32                     bss_loss_confirm_id;
 	int			delayed_link_loss;
 	struct work_struct	bss_params_work;
-
 
 	/* legacy PS mode switch in suspend */
 	int			ps_mode_switch_in_progress;

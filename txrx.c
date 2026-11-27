@@ -17,13 +17,13 @@
 #include "debug.h"
 
 static int ssw101b_handle_action_rx(struct ssw101b_common *priv,
-				   struct sk_buff *skb);
+				    struct sk_buff *skb);
 
 /* ******************************************************************** */
 
 struct ssw101b_txinfo {
 	struct sk_buff *skb;
-	unsigned queue;
+	unsigned int queue;
 	struct ieee80211_tx_info *tx_info;
 	struct ieee80211_hdr *hdr;
 	size_t hdrlen;
@@ -37,6 +37,7 @@ u32 ssw101b_rate_mask_to_wsm(struct ssw101b_common *priv, u32 rates)
 {
 	u32 ret = 0;
 	int i;
+
 	for (i = 0; i < 32; ++i) {
 		if (rates & BIT(i))
 			ret |= BIT(priv->rates[i].hw_value);
@@ -46,7 +47,7 @@ u32 ssw101b_rate_mask_to_wsm(struct ssw101b_common *priv, u32 rates)
 
 static int
 ssw101b_tx_h_calc_link_ids(struct ssw101b_common *priv,
-			  struct ssw101b_txinfo *t)
+			   struct ssw101b_txinfo *t)
 {
 	if (t->sta && t->sta_priv->link_id)
 		t->txpriv.raw_link_id =
@@ -84,10 +85,11 @@ ssw101b_tx_h_calc_link_ids(struct ssw101b_common *priv,
 
 static void
 ssw101b_tx_h_pm(struct ssw101b_common *priv,
-	       struct ssw101b_txinfo *t)
+		struct ssw101b_txinfo *t)
 {
 	if (ieee80211_is_auth(t->hdr->frame_control)) {
 		u32 mask = ~BIT(t->txpriv.raw_link_id);
+
 		spin_lock_bh(&priv->ps_state_lock);
 		priv->sta_asleep_mask &= mask;
 		priv->pspoll_mask &= mask;
@@ -97,10 +99,11 @@ ssw101b_tx_h_pm(struct ssw101b_common *priv,
 
 static void
 ssw101b_tx_h_calc_tid(struct ssw101b_common *priv,
-		     struct ssw101b_txinfo *t)
+		      struct ssw101b_txinfo *t)
 {
 	if (ieee80211_is_data_qos(t->hdr->frame_control)) {
 		u8 *qos = ieee80211_get_qos_ctl(t->hdr);
+
 		t->txpriv.tid = qos[0] & IEEE80211_QOS_CTL_TID_MASK;
 	} else if (ieee80211_is_data(t->hdr->frame_control)) {
 		t->txpriv.tid = 0;
@@ -109,7 +112,7 @@ ssw101b_tx_h_calc_tid(struct ssw101b_common *priv,
 
 static int
 ssw101b_tx_h_crypt(struct ssw101b_common *priv,
-		  struct ssw101b_txinfo *t)
+		   struct ssw101b_txinfo *t)
 {
 	if (!t->tx_info->control.hw_key ||
 	    !ieee80211_has_protected(t->hdr->frame_control))
@@ -126,7 +129,7 @@ ssw101b_tx_h_crypt(struct ssw101b_common *priv,
 
 static int
 ssw101b_tx_h_align(struct ssw101b_common *priv,
-		  struct ssw101b_txinfo *t,
+		   struct ssw101b_txinfo *t,
 		  u8 *flags)
 {
 	size_t offset = (size_t)t->skb->data & 3;
@@ -157,7 +160,7 @@ ssw101b_tx_h_align(struct ssw101b_common *priv,
 
 static int
 ssw101b_tx_h_action(struct ssw101b_common *priv,
-		   struct ssw101b_txinfo *t)
+		    struct ssw101b_txinfo *t)
 {
 	struct ieee80211_mgmt *mgmt =
 		(struct ieee80211_mgmt *)t->hdr;
@@ -171,7 +174,7 @@ ssw101b_tx_h_action(struct ssw101b_common *priv,
 /* Add WSM header */
 static struct wsm_tx *
 ssw101b_tx_h_wsm(struct ssw101b_common *priv,
-		struct ssw101b_txinfo *t)
+		 struct ssw101b_txinfo *t)
 {
 	struct wsm_tx *wsm;
 
@@ -198,7 +201,7 @@ ssw101b_tx_h_wsm(struct ssw101b_common *priv,
 /* BT Coex specific handling */
 static void
 ssw101b_tx_h_bt(struct ssw101b_common *priv,
-	       struct ssw101b_txinfo *t,
+		struct ssw101b_txinfo *t,
 	       struct wsm_tx *wsm)
 {
 	u8 priority = 0;
@@ -212,6 +215,7 @@ ssw101b_tx_h_bt(struct ssw101b_common *priv,
 		/* Skip LLC SNAP header (+6) */
 		u8 *payload = &t->skb->data[t->hdrlen];
 		__be16 *ethertype = (__be16 *)&payload[6];
+
 		if (be16_to_cpu(*ethertype) == ETH_P_PAE)
 			priority = WSM_EPTA_PRIORITY_EAPOL;
 	} else if (ieee80211_is_assoc_req(t->hdr->frame_control) ||
@@ -221,8 +225,8 @@ ssw101b_tx_h_bt(struct ssw101b_common *priv,
 
 		if (le16_to_cpu(mgt_frame->u.assoc_req.listen_interval) <
 						priv->listen_interval) {
-			pr_debug("Modified Listen Interval to %d from %d\n",
-				 priv->listen_interval,
+			wiphy_dbg(priv->hw->wiphy, "Modified Listen Interval to %d from %d\n",
+				  priv->listen_interval,
 				 mgt_frame->u.assoc_req.listen_interval);
 			/* Replace listen interval derieved from
 			 * the one read from SDD
@@ -244,7 +248,7 @@ ssw101b_tx_h_bt(struct ssw101b_common *priv,
 			priority = WSM_EPTA_PRIORITY_DATA;
 	}
 
-	pr_debug("[TX] EPTA priority %d.\n", priority);
+	wiphy_dbg(priv->hw->wiphy, "[TX] EPTA priority %d.\n", priority);
 
 	wsm->flags |= priority << 1;
 }
@@ -312,7 +316,7 @@ ssw101b_tx_h_need_confirm(struct ssw101b_txinfo *t)
 
 static bool
 ssw101b_tx_h_pm_state(struct ssw101b_common *priv,
-		     struct ssw101b_txinfo *t)
+		      struct ssw101b_txinfo *t)
 {
 	int was_buffered = 1;
 
@@ -333,7 +337,7 @@ ssw101b_tx_h_pm_state(struct ssw101b_common *priv,
 /* ******************************************************************** */
 
 void ssw101b_tx(struct ieee80211_hw *dev,
-	       struct ieee80211_tx_control *control,
+		struct ieee80211_tx_control *control,
 	       struct sk_buff *skb)
 {
 	struct ssw101b_common *priv = dev->priv;
@@ -367,8 +371,8 @@ void ssw101b_tx(struct ieee80211_hw *dev,
 	if (ret)
 		goto drop;
 
-	pr_debug("[TX] TX %d bytes (queue: %d, link_id: %d (%d)).\n",
-		 skb->len, t.queue, t.txpriv.link_id,
+	wiphy_dbg(priv->hw->wiphy, "[TX] TX %d bytes (queue: %d, link_id: %d (%d)).\n",
+		  skb->len, t.queue, t.txpriv.link_id,
 		 t.txpriv.raw_link_id);
 
 	ssw101b_tx_h_pm(priv, &t);
@@ -400,7 +404,7 @@ void ssw101b_tx(struct ieee80211_hw *dev,
 		tid_update = ssw101b_tx_h_pm_state(priv, &t);
 		t.txpriv.queued = true;
 		BUG_ON(ssw101b_queue_put(&priv->tx_queue[t.queue],
-					t.skb, &t.txpriv));
+					 t.skb, &t.txpriv));
 	}
 	spin_unlock_bh(&priv->ps_state_lock);
 
@@ -413,13 +417,12 @@ void ssw101b_tx(struct ieee80211_hw *dev,
 
 drop:
 	ssw101b_skb_dtor(priv, skb, &t.txpriv);
-	return;
 }
 
 /* ******************************************************************** */
 
 static int ssw101b_handle_action_rx(struct ssw101b_common *priv,
-				   struct sk_buff *skb)
+				    struct sk_buff *skb)
 {
 	struct ieee80211_mgmt *mgmt = (void *)skb->data;
 
@@ -431,7 +434,7 @@ static int ssw101b_handle_action_rx(struct ssw101b_common *priv,
 }
 
 static int ssw101b_handle_pspoll(struct ssw101b_common *priv,
-				struct sk_buff *skb)
+				 struct sk_buff *skb)
 {
 	struct ieee80211_sta *sta;
 	struct ieee80211_pspoll *pspoll = (struct ieee80211_pspoll *)skb->data;
@@ -449,6 +452,7 @@ static int ssw101b_handle_pspoll(struct ssw101b_common *priv,
 	sta = ieee80211_find_sta(priv->vif, pspoll->ta);
 	if (sta) {
 		struct ssw101b_sta_priv *sta_priv;
+
 		sta_priv = (struct ssw101b_sta_priv *)&sta->drv_priv;
 		link_id = sta_priv->link_id;
 		pspoll_mask = BIT(sta_priv->link_id);
@@ -463,13 +467,13 @@ static int ssw101b_handle_pspoll(struct ssw101b_common *priv,
 	/* Do not report pspols if data for given link id is queued already. */
 	for (i = 0; i < 4; ++i) {
 		if (ssw101b_queue_get_num_queued(&priv->tx_queue[i],
-						pspoll_mask)) {
+						 pspoll_mask)) {
 			ssw101b_bh_wakeup(priv);
 			drop = 1;
 			break;
 		}
 	}
-	pr_debug("[RX] PSPOLL: %s\n", drop ? "local" : "fwd");
+	wiphy_dbg(priv->hw->wiphy, "[RX] PSPOLL: %s\n", drop ? "local" : "fwd");
 done:
 	return drop;
 }
@@ -500,7 +504,7 @@ static void ssw101b_tx_status_rate(struct ssw101b_common *priv,
 }
 
 void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
-			  int link_id,
+			   int link_id,
 			  struct wsm_tx_confirm *arg)
 {
 	u8 queue_id = ssw101b_queue_get_queue_id(arg->packet_id);
@@ -508,8 +512,8 @@ void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
 	struct sk_buff *skb;
 	const struct ssw101b_txpriv *txpriv;
 
-	pr_debug("[TX] TX confirm: %d, %d.\n",
-		 arg->status, arg->ack_failures);
+	wiphy_dbg(priv->hw->wiphy, "[TX] TX confirm: %d, %d.\n",
+		  arg->status, arg->ack_failures);
 
 	if (priv->mode == NL80211_IFTYPE_UNSPECIFIED) {
 		/* STA is stopped. */
@@ -520,7 +524,7 @@ void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
 		return;
 
 	if (arg->status)
-		pr_debug("TX failed: %d.\n", arg->status);
+		wiphy_dbg(priv->hw->wiphy, "TX failed: %d.\n", arg->status);
 
 	if ((arg->status == WSM_REQUEUE) &&
 	    (arg->flags & WSM_TX_STATUS_REQUEUE)) {
@@ -605,7 +609,7 @@ void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
 }
 
 static void ssw101b_notify_buffered_tx(struct ssw101b_common *priv,
-			       struct sk_buff *skb, int link_id, int tid)
+				       struct sk_buff *skb, int link_id, int tid)
 {
 	struct ieee80211_sta *sta;
 	struct ieee80211_hdr *hdr;
@@ -633,18 +637,18 @@ static void ssw101b_notify_buffered_tx(struct ssw101b_common *priv,
 }
 
 void ssw101b_skb_dtor(struct ssw101b_common *priv,
-		     struct sk_buff *skb,
+		      struct sk_buff *skb,
 		     const struct ssw101b_txpriv *txpriv)
 {
 	skb_pull(skb, txpriv->offset);
 	if (txpriv->queued)
 		ssw101b_notify_buffered_tx(priv, skb,
-					  txpriv->raw_link_id, txpriv->tid);
+					   txpriv->raw_link_id, txpriv->tid);
 	ieee80211_tx_status_skb(priv->hw, skb);
 }
 
 void ssw101b_rx_cb(struct ssw101b_common *priv,
-		  struct wsm_rx *arg,
+		   struct wsm_rx *arg,
 		  int link_id,
 		  struct sk_buff **skb_p)
 {
@@ -657,6 +661,7 @@ void ssw101b_rx_cb(struct ssw101b_common *priv,
 	bool early_data = false;
 	bool p2p = priv->vif && priv->vif->p2p;
 	size_t hdrlen;
+
 	hdr->flag = 0;
 
 	if (priv->mode == NL80211_IFTYPE_UNSPECIFIED) {
@@ -673,7 +678,7 @@ void ssw101b_rx_cb(struct ssw101b_common *priv,
 	} else if (p2p &&
 		   ieee80211_is_action(frame->frame_control) &&
 		   (mgmt->u.action.category == WLAN_CATEGORY_PUBLIC)) {
-		pr_debug("[RX] Going to MAP&RESET link ID\n");
+		wiphy_dbg(priv->hw->wiphy, "[RX] Going to MAP&RESET link ID\n");
 		WARN_ON(work_pending(&priv->linkid_reset_work));
 		memcpy(&priv->action_frame_sa[0],
 		       ieee80211_get_SA(frame), ETH_ALEN);
@@ -695,14 +700,14 @@ void ssw101b_rx_cb(struct ssw101b_common *priv,
 	}
 	if (arg->status) {
 		if (arg->status == WSM_STATUS_MICFAILURE) {
-			pr_debug("[RX] MIC failure.\n");
+			wiphy_dbg(priv->hw->wiphy, "[RX] MIC failure.\n");
 			hdr->flag |= RX_FLAG_MMIC_ERROR;
 		} else if (arg->status == WSM_STATUS_NO_KEY_FOUND) {
-			pr_debug("[RX] No key found.\n");
+			wiphy_dbg(priv->hw->wiphy, "[RX] No key found.\n");
 			goto drop;
 		} else {
-			pr_debug("[RX] Receive failure: %d.\n",
-				 arg->status);
+			wiphy_dbg(priv->hw->wiphy, "[RX] Receive failure: %d.\n",
+				  arg->status);
 			goto drop;
 		}
 	}
@@ -765,8 +770,8 @@ void ssw101b_rx_cb(struct ssw101b_common *priv,
 			icv_len = 16 /* WAPI_MIC_LEN */;
 			break;
 		default:
-			pr_warn("Unknown encryption type %d\n",
-				WSM_RX_STATUS_ENCRYPTION(arg->flags));
+			wiphy_warn(priv->hw->wiphy, "Unknown encryption type %d\n",
+				   WSM_RX_STATUS_ENCRYPTION(arg->flags));
 			goto drop;
 		}
 
@@ -825,7 +830,6 @@ void ssw101b_rx_cb(struct ssw101b_common *priv,
 		}
 	}
 
-
 	if (early_data) {
 		spin_lock_bh(&priv->ps_state_lock);
 		/* Double-check status with lock held */
@@ -843,7 +847,6 @@ void ssw101b_rx_cb(struct ssw101b_common *priv,
 
 drop:
 	/* TODO: update failure counters */
-	return;
 }
 
 /* ******************************************************************** */
@@ -878,6 +881,7 @@ void ssw101b_free_keys(struct ssw101b_common *priv)
 int ssw101b_upload_keys(struct ssw101b_common *priv)
 {
 	int idx, ret = 0;
+
 	for (idx = 0; idx <= WSM_KEY_MAX_INDEX; ++idx)
 		if (priv->key_map & BIT(idx)) {
 			ret = wsm_add_key(priv, &priv->keys[idx]);
@@ -897,7 +901,7 @@ void ssw101b_link_id_reset(struct work_struct *work)
 	if (!priv->action_linkid) {
 		/* In GO mode we can receive ACTION frames without a linkID */
 		temp_linkid = ssw101b_alloc_link_id(priv,
-				&priv->action_frame_sa[0]);
+						    &priv->action_frame_sa[0]);
 		WARN_ON(!temp_linkid);
 		if (temp_linkid) {
 			/* Make sure we execute the WQ */
@@ -931,6 +935,7 @@ void ssw101b_link_id_reset(struct work_struct *work)
 int ssw101b_find_link_id(struct ssw101b_common *priv, const u8 *mac)
 {
 	int i, ret = 0;
+
 	spin_lock_bh(&priv->ps_state_lock);
 	for (i = 0; i < SSW101B_MAX_STA_IN_AP_MODE; ++i) {
 		if (!memcmp(mac, priv->link_id_db[i].mac, ETH_ALEN) &&
@@ -967,7 +972,8 @@ int ssw101b_alloc_link_id(struct ssw101b_common *priv, const u8 *mac)
 	}
 	if (ret) {
 		struct ssw101b_link_entry *entry = &priv->link_id_db[ret - 1];
-		pr_debug("[AP] STA added, link_id: %d\n", ret);
+
+		wiphy_dbg(priv->hw->wiphy, "[AP] STA added, link_id: %d\n", ret);
 		entry->status = SSW101B_LINK_RESERVE;
 		memcpy(&entry->mac, mac, ETH_ALEN);
 		memset(&entry->buffered, 0, SSW101B_MAX_TID);
@@ -1061,6 +1067,7 @@ void ssw101b_link_id_gc_work(struct work_struct *work)
 				priv->link_id_db[i].status ==
 				SSW101B_LINK_RESET_REMAP) {
 			int status = priv->link_id_db[i].status;
+
 			priv->link_id_db[i].status =
 					priv->link_id_db[i].prev_status;
 			priv->link_id_db[i].timestamp = now;
@@ -1074,14 +1081,14 @@ void ssw101b_link_id_gc_work(struct work_struct *work)
 				map_link.link_id = i + 1;
 				wsm_map_link(priv, &map_link);
 				next_gc = min(next_gc,
-						SSW101B_LINK_ID_GC_TIMEOUT);
+					      SSW101B_LINK_ID_GC_TIMEOUT);
 			}
 			spin_lock_bh(&priv->ps_state_lock);
 		}
 		if (need_reset) {
 			skb_queue_purge(&priv->link_id_db[i].rx_queue);
-			pr_debug("[AP] STA removed, link_id: %d\n",
-				 reset.link_id);
+			wiphy_dbg(priv->hw->wiphy, "[AP] STA removed, link_id: %d\n",
+				  reset.link_id);
 		}
 	}
 	spin_unlock_bh(&priv->ps_state_lock);

@@ -207,6 +207,7 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 	/* Channel params have to be cleared before registering wiphy again */
 	for (band = 0; band < NUM_NL80211_BANDS; band++) {
 		struct ieee80211_supported_band *sband = hw->wiphy->bands[band];
+
 		if (!sband)
 			continue;
 		for (i = 0; i < sband->n_channels; i++) {
@@ -253,7 +254,7 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 	timer_setup(&priv->mcast_timeout, ssw101b_mcast_timeout, 0);
 
 	if (ssw101b_queue_stats_init(&priv->tx_queue_stats,
-				    SSW101B_LINK_ID_MAX,
+				     SSW101B_LINK_ID_MAX,
 				    ssw101b_skb_dtor,
 				    priv)) {
 		destroy_workqueue(priv->workqueue);
@@ -263,7 +264,7 @@ static struct ieee80211_hw *ssw101b_init_common(void)
 
 	for (i = 0; i < 4; ++i) {
 		if (ssw101b_queue_init(&priv->tx_queue[i],
-				      &priv->tx_queue_stats, i, 16,
+				       &priv->tx_queue_stats, i, 16,
 				      ssw101b_ttl[i])) {
 			for (; i > 0; i--)
 				ssw101b_queue_deinit(&priv->tx_queue[i - 1]);

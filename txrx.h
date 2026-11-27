@@ -26,22 +26,22 @@
 #define SSW101B_FIRST_OFDM_RATE	4
 
 u32 ssw101b_rate_mask_to_wsm(struct ssw101b_common *priv,
-			       u32 rates);
+			     u32 rates);
 void ssw101b_tx(struct ieee80211_hw *dev,
-	       struct ieee80211_tx_control *control,
+		struct ieee80211_tx_control *control,
 	       struct sk_buff *skb);
 void ssw101b_skb_dtor(struct ssw101b_common *priv,
-		     struct sk_buff *skb,
+		      struct sk_buff *skb,
 		     const struct ssw101b_txpriv *txpriv);
 
 /* ******************************************************************** */
 /* WSM callbacks							*/
 
 void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
-			  int link_id,
+			   int link_id,
 			  struct wsm_tx_confirm *arg);
 void ssw101b_rx_cb(struct ssw101b_common *priv,
-		  struct wsm_rx *arg,
+		   struct wsm_rx *arg,
 		  int link_id,
 		  struct sk_buff **skb_p);
 
@@ -65,6 +65,5 @@ int ssw101b_find_link_id(struct ssw101b_common *priv, const u8 *mac);
 int ssw101b_alloc_link_id(struct ssw101b_common *priv, const u8 *mac);
 void ssw101b_link_id_work(struct work_struct *work);
 void ssw101b_link_id_gc_work(struct work_struct *work);
-
 
 #endif /* SSW101B_TXRX_H */

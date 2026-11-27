@@ -27,9 +27,10 @@
 static inline void __ssw101b_queue_lock(struct ssw101b_queue *queue)
 {
 	struct ssw101b_queue_stats *stats = queue->stats;
+
 	if (queue->tx_locked_cnt++ == 0) {
-		pr_debug("[TX] Queue %d is locked.\n",
-			 queue->queue_id);
+		wiphy_dbg(stats->priv->hw->wiphy, "[TX] Queue %d is locked.\n",
+			  queue->queue_id);
 		ieee80211_stop_queue(stats->priv->hw, queue->queue_id);
 	}
 }
@@ -37,16 +38,17 @@ static inline void __ssw101b_queue_lock(struct ssw101b_queue *queue)
 static inline void __ssw101b_queue_unlock(struct ssw101b_queue *queue)
 {
 	struct ssw101b_queue_stats *stats = queue->stats;
+
 	BUG_ON(!queue->tx_locked_cnt);
 	if (--queue->tx_locked_cnt == 0) {
-		pr_debug("[TX] Queue %d is unlocked.\n",
-			 queue->queue_id);
+		wiphy_dbg(stats->priv->hw->wiphy, "[TX] Queue %d is unlocked.\n",
+			  queue->queue_id);
 		ieee80211_wake_queue(stats->priv->hw, queue->queue_id);
 	}
 }
 
 static inline void ssw101b_queue_parse_id(u32 packet_id, u8 *queue_generation,
-					 u8 *queue_id, u8 *item_generation,
+					  u8 *queue_id, u8 *item_generation,
 					 u8 *item_id)
 {
 	*item_id		= (packet_id >>  0) & 0xFF;
@@ -56,7 +58,7 @@ static inline void ssw101b_queue_parse_id(u32 packet_id, u8 *queue_generation,
 }
 
 static inline u32 ssw101b_queue_mk_packet_id(u8 queue_generation, u8 queue_id,
-					    u8 item_generation, u8 item_id)
+					     u8 item_generation, u8 item_id)
 {
 	return ((u32)item_id << 0) |
 		((u32)item_generation << 8) |
@@ -65,7 +67,7 @@ static inline u32 ssw101b_queue_mk_packet_id(u8 queue_generation, u8 queue_id,
 }
 
 static void ssw101b_queue_post_gc(struct ssw101b_queue_stats *stats,
-				 struct list_head *gc_list)
+				  struct list_head *gc_list)
 {
 	struct ssw101b_queue_item *item, *tmp;
 
@@ -77,17 +79,18 @@ static void ssw101b_queue_post_gc(struct ssw101b_queue_stats *stats,
 }
 
 static void ssw101b_queue_register_post_gc(struct list_head *gc_list,
-					  struct ssw101b_queue_item *item)
+					   struct ssw101b_queue_item *item)
 {
 	struct ssw101b_queue_item *gc_item;
+
 	gc_item = kmemdup(item, sizeof(struct ssw101b_queue_item),
-			GFP_ATOMIC);
+			  GFP_ATOMIC);
 	BUG_ON(!gc_item);
 	list_add_tail(&gc_item->head, gc_list);
 }
 
 static void __ssw101b_queue_gc(struct ssw101b_queue *queue,
-			      struct list_head *head,
+			       struct list_head *head,
 			      bool unlock)
 {
 	struct ssw101b_queue_stats *stats = queue->stats;
@@ -122,6 +125,7 @@ static void __ssw101b_queue_gc(struct ssw101b_queue *queue,
 				__ssw101b_queue_unlock(queue);
 		} else if (item) {
 			unsigned long tmo = item->queue_timestamp + queue->ttl;
+
 			mod_timer(&queue->gc, tmo);
 		}
 	}
@@ -140,7 +144,7 @@ static void ssw101b_queue_gc(struct timer_list *t)
 }
 
 int ssw101b_queue_stats_init(struct ssw101b_queue_stats *stats,
-			    size_t map_capacity,
+			     size_t map_capacity,
 			    ssw101b_queue_skb_dtor_t skb_dtor,
 			    struct ssw101b_common *priv)
 {
@@ -159,7 +163,7 @@ int ssw101b_queue_stats_init(struct ssw101b_queue_stats *stats,
 }
 
 int ssw101b_queue_init(struct ssw101b_queue *queue,
-		      struct ssw101b_queue_stats *stats,
+		       struct ssw101b_queue_stats *stats,
 		      u8 queue_id,
 		      size_t capacity,
 		      unsigned long ttl)
@@ -249,7 +253,7 @@ void ssw101b_queue_deinit(struct ssw101b_queue *queue)
 }
 
 size_t ssw101b_queue_get_num_queued(struct ssw101b_queue *queue,
-				   u32 link_id_map)
+				    u32 link_id_map)
 {
 	size_t ret;
 	int i, bit;
@@ -273,7 +277,7 @@ size_t ssw101b_queue_get_num_queued(struct ssw101b_queue *queue,
 }
 
 int ssw101b_queue_put(struct ssw101b_queue *queue,
-		     struct sk_buff *skb,
+		      struct sk_buff *skb,
 		     struct ssw101b_txpriv *txpriv)
 {
 	int ret = 0;
@@ -293,7 +297,7 @@ int ssw101b_queue_put(struct ssw101b_queue *queue,
 		item->txpriv = *txpriv;
 		item->generation = 0;
 		item->packet_id = ssw101b_queue_mk_packet_id(queue->generation,
-							    queue->queue_id,
+							     queue->queue_id,
 							    item->generation,
 							    item - queue->pool);
 		item->queue_timestamp = jiffies;
@@ -309,7 +313,7 @@ int ssw101b_queue_put(struct ssw101b_queue *queue,
 		/* TX may happen in parallel sometimes.
 		 * Leave extra queue slots so we don't overflow.
 		 */
-		if (queue->overfull == false &&
+		if (!queue->overfull &&
 		    queue->num_queued >=
 		    (queue->capacity - (num_present_cpus() - 1))) {
 			queue->overfull = true;
@@ -324,7 +328,7 @@ int ssw101b_queue_put(struct ssw101b_queue *queue,
 }
 
 int ssw101b_queue_get(struct ssw101b_queue *queue,
-		     u32 link_id_map,
+		      u32 link_id_map,
 		     struct wsm_tx **tx,
 		     struct ieee80211_tx_info **tx_info,
 		     const struct ssw101b_txpriv **txpriv)
@@ -372,7 +376,7 @@ int ssw101b_queue_requeue(struct ssw101b_queue *queue, u32 packet_id)
 	struct ssw101b_queue_stats *stats = queue->stats;
 
 	ssw101b_queue_parse_id(packet_id, &queue_generation, &queue_id,
-			      &item_generation, &item_id);
+			       &item_generation, &item_id);
 
 	item = &queue->pool[item_id];
 
@@ -380,7 +384,7 @@ int ssw101b_queue_requeue(struct ssw101b_queue *queue, u32 packet_id)
 	BUG_ON(queue_id != queue->queue_id);
 	if (queue_generation != queue->generation) {
 		ret = -ENOENT;
-	} else if (item_id >= (unsigned) queue->capacity) {
+	} else if (item_id >= (unsigned int)queue->capacity) {
 		WARN_ON(1);
 		ret = -EINVAL;
 	} else if (item->generation != item_generation) {
@@ -397,7 +401,7 @@ int ssw101b_queue_requeue(struct ssw101b_queue *queue, u32 packet_id)
 
 		item->generation = ++item_generation;
 		item->packet_id = ssw101b_queue_mk_packet_id(queue_generation,
-							    queue_id,
+							     queue_id,
 							    item_generation,
 							    item_id);
 		list_move(&item->head, &queue->queue);
@@ -416,7 +420,7 @@ int ssw101b_queue_remove(struct ssw101b_queue *queue, u32 packet_id)
 	struct ssw101b_txpriv gc_txpriv;
 
 	ssw101b_queue_parse_id(packet_id, &queue_generation, &queue_id,
-			      &item_generation, &item_id);
+			       &item_generation, &item_id);
 
 	item = &queue->pool[item_id];
 
@@ -424,7 +428,7 @@ int ssw101b_queue_remove(struct ssw101b_queue *queue, u32 packet_id)
 	BUG_ON(queue_id != queue->queue_id);
 	if (queue_generation != queue->generation) {
 		ret = -ENOENT;
-	} else if (item_id >= (unsigned) queue->capacity) {
+	} else if (item_id >= (unsigned int)queue->capacity) {
 		WARN_ON(1);
 		ret = -EINVAL;
 	} else if (item->generation != item_generation) {
@@ -458,14 +462,15 @@ int ssw101b_queue_remove(struct ssw101b_queue *queue, u32 packet_id)
 }
 
 int ssw101b_queue_get_skb(struct ssw101b_queue *queue, u32 packet_id,
-			 struct sk_buff **skb,
+			  struct sk_buff **skb,
 			 const struct ssw101b_txpriv **txpriv)
 {
 	int ret = 0;
 	u8 queue_generation, queue_id, item_generation, item_id;
 	struct ssw101b_queue_item *item;
+
 	ssw101b_queue_parse_id(packet_id, &queue_generation, &queue_id,
-			      &item_generation, &item_id);
+			       &item_generation, &item_id);
 
 	item = &queue->pool[item_id];
 
@@ -473,7 +478,7 @@ int ssw101b_queue_get_skb(struct ssw101b_queue *queue, u32 packet_id,
 	BUG_ON(queue_id != queue->queue_id);
 	if (queue_generation != queue->generation) {
 		ret = -ENOENT;
-	} else if (item_id >= (unsigned) queue->capacity) {
+	} else if (item_id >= (unsigned int)queue->capacity) {
 		WARN_ON(1);
 		ret = -EINVAL;
 	} else if (item->generation != item_generation) {
@@ -502,7 +507,7 @@ void ssw101b_queue_unlock(struct ssw101b_queue *queue)
 }
 
 bool ssw101b_queue_get_xmit_timestamp(struct ssw101b_queue *queue,
-				     unsigned long *timestamp,
+				      unsigned long *timestamp,
 				     u32 pending_frame_id)
 {
 	struct ssw101b_queue_item *item;
@@ -523,7 +528,7 @@ bool ssw101b_queue_get_xmit_timestamp(struct ssw101b_queue *queue,
 }
 
 bool ssw101b_queue_stats_is_empty(struct ssw101b_queue_stats *stats,
-				 u32 link_id_map)
+				  u32 link_id_map)
 {
 	bool empty = true;
 
@@ -532,6 +537,7 @@ bool ssw101b_queue_stats_is_empty(struct ssw101b_queue_stats *stats,
 		empty = stats->num_queued == 0;
 	} else {
 		int i;
+
 		for (i = 0; i < stats->map_capacity; ++i) {
 			if (link_id_map & BIT(i)) {
 				if (stats->link_map_cache[i]) {
