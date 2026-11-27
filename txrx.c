@@ -10,35 +10,35 @@
 #include <linux/etherdevice.h>
 #include <linux/skbuff.h>
 
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "wsm.h"
 #include "bh.h"
 #include "sta.h"
 #include "debug.h"
 
-#define CW1200_INVALID_RATE_ID (0xFF)
+#define SSW101B_INVALID_RATE_ID (0xFF)
 
-static int cw1200_handle_action_rx(struct cw1200_common *priv,
+static int ssw101b_handle_action_rx(struct ssw101b_common *priv,
 				   struct sk_buff *skb);
 static const struct ieee80211_rate *
-cw1200_get_tx_rate(const struct cw1200_common *priv,
+ssw101b_get_tx_rate(const struct ssw101b_common *priv,
 		   const struct ieee80211_tx_rate *rate);
 
 /* ******************************************************************** */
 /* TX queue lock / unlock						*/
 
-static inline void cw1200_tx_queues_lock(struct cw1200_common *priv)
+static inline void ssw101b_tx_queues_lock(struct ssw101b_common *priv)
 {
 	int i;
 	for (i = 0; i < 4; ++i)
-		cw1200_queue_lock(&priv->tx_queue[i]);
+		ssw101b_queue_lock(&priv->tx_queue[i]);
 }
 
-static inline void cw1200_tx_queues_unlock(struct cw1200_common *priv)
+static inline void ssw101b_tx_queues_unlock(struct ssw101b_common *priv)
 {
 	int i;
 	for (i = 0; i < 4; ++i)
-		cw1200_queue_unlock(&priv->tx_queue[i]);
+		ssw101b_queue_unlock(&priv->tx_queue[i]);
 }
 
 /* ******************************************************************** */
@@ -62,7 +62,7 @@ static void tx_policy_dump(struct tx_policy *policy)
 		 policy->defined);
 }
 
-static void tx_policy_build(const struct cw1200_common *priv,
+static void tx_policy_build(const struct ssw101b_common *priv,
 	/* [out] */ struct tx_policy *policy,
 	struct ieee80211_tx_rate *rates, size_t count)
 {
@@ -167,12 +167,12 @@ static void tx_policy_build(const struct cw1200_common *priv,
 		}
 	}
 
-	policy->defined = cw1200_get_tx_rate(priv, &rates[0])->hw_value + 1;
+	policy->defined = ssw101b_get_tx_rate(priv, &rates[0])->hw_value + 1;
 
 	for (i = 0; i < count; ++i) {
 		register unsigned rateid, off, shift, retries;
 
-		rateid = cw1200_get_tx_rate(priv, &rates[i])->hw_value;
+		rateid = ssw101b_get_tx_rate(priv, &rates[i])->hw_value;
 		off = rateid >> 3;		/* eq. rateid / 8 */
 		shift = (rateid & 0x07) << 2;	/* eq. (rateid % 8) * 4 */
 
@@ -247,13 +247,13 @@ static inline int tx_policy_release(struct tx_policy_cache *cache,
 	return ret;
 }
 
-void tx_policy_clean(struct cw1200_common *priv)
+void tx_policy_clean(struct ssw101b_common *priv)
 {
 	int idx, locked;
 	struct tx_policy_cache *cache = &priv->tx_policy_cache;
 	struct tx_policy_cache_entry *entry;
 
-	cw1200_tx_queues_lock(priv);
+	ssw101b_tx_queues_lock(priv);
 	spin_lock_bh(&cache->lock);
 	locked = list_empty(&cache->free);
 
@@ -269,16 +269,16 @@ void tx_policy_clean(struct cw1200_common *priv)
 		memset(&entry->policy, 0, sizeof(entry->policy));
 	}
 	if (locked)
-		cw1200_tx_queues_unlock(priv);
+		ssw101b_tx_queues_unlock(priv);
 
-	cw1200_tx_queues_unlock(priv);
+	ssw101b_tx_queues_unlock(priv);
 	spin_unlock_bh(&cache->lock);
 }
 
 /* ******************************************************************** */
 /* External TX policy cache API						*/
 
-void tx_policy_init(struct cw1200_common *priv)
+void tx_policy_init(struct ssw101b_common *priv)
 {
 	struct tx_policy_cache *cache = &priv->tx_policy_cache;
 	int i;
@@ -293,7 +293,7 @@ void tx_policy_init(struct cw1200_common *priv)
 		list_add(&cache->cache[i].link, &cache->free);
 }
 
-static int tx_policy_get(struct cw1200_common *priv,
+static int tx_policy_get(struct ssw101b_common *priv,
 		  struct ieee80211_tx_rate *rates,
 		  size_t count, bool *renew)
 {
@@ -306,7 +306,7 @@ static int tx_policy_get(struct cw1200_common *priv,
 	spin_lock_bh(&cache->lock);
 	if (WARN_ON_ONCE(list_empty(&cache->free))) {
 		spin_unlock_bh(&cache->lock);
-		return CW1200_INVALID_RATE_ID;
+		return SSW101B_INVALID_RATE_ID;
 	}
 	idx = tx_policy_find(cache, &wanted);
 	if (idx >= 0) {
@@ -328,13 +328,13 @@ static int tx_policy_get(struct cw1200_common *priv,
 	tx_policy_use(cache, &cache->cache[idx]);
 	if (list_empty(&cache->free)) {
 		/* Lock TX queues. */
-		cw1200_tx_queues_lock(priv);
+		ssw101b_tx_queues_lock(priv);
 	}
 	spin_unlock_bh(&cache->lock);
 	return idx;
 }
 
-static void tx_policy_put(struct cw1200_common *priv, int idx)
+static void tx_policy_put(struct ssw101b_common *priv, int idx)
 {
 	int usage, locked;
 	struct tx_policy_cache *cache = &priv->tx_policy_cache;
@@ -344,12 +344,12 @@ static void tx_policy_put(struct cw1200_common *priv, int idx)
 	usage = tx_policy_release(cache, &cache->cache[idx]);
 	if (locked && !usage) {
 		/* Unlock TX queues. */
-		cw1200_tx_queues_unlock(priv);
+		ssw101b_tx_queues_unlock(priv);
 	}
 	spin_unlock_bh(&cache->lock);
 }
 
-static int tx_policy_upload(struct cw1200_common *priv)
+static int tx_policy_upload(struct ssw101b_common *priv)
 {
 	struct tx_policy_cache *cache = &priv->tx_policy_cache;
 	int i;
@@ -377,27 +377,27 @@ static int tx_policy_upload(struct cw1200_common *priv)
 		}
 	}
 	spin_unlock_bh(&cache->lock);
-	cw1200_debug_tx_cache_miss(priv);
+	ssw101b_debug_tx_cache_miss(priv);
 	pr_debug("[TX policy] Upload %d policies\n", arg.num);
 	return wsm_set_tx_rate_retry_policy(priv, &arg);
 }
 
 void tx_policy_upload_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, tx_policy_upload_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, tx_policy_upload_work);
 
 	pr_debug("[TX] TX policy upload.\n");
 	tx_policy_upload(priv);
 
 	wsm_unlock_tx(priv);
-	cw1200_tx_queues_unlock(priv);
+	ssw101b_tx_queues_unlock(priv);
 }
 
 /* ******************************************************************** */
-/* cw1200 TX implementation						*/
+/* ssw101b TX implementation						*/
 
-struct cw1200_txinfo {
+struct ssw101b_txinfo {
 	struct sk_buff *skb;
 	unsigned queue;
 	struct ieee80211_tx_info *tx_info;
@@ -405,12 +405,12 @@ struct cw1200_txinfo {
 	struct ieee80211_hdr *hdr;
 	size_t hdrlen;
 	const u8 *da;
-	struct cw1200_sta_priv *sta_priv;
+	struct ssw101b_sta_priv *sta_priv;
 	struct ieee80211_sta *sta;
-	struct cw1200_txpriv txpriv;
+	struct ssw101b_txpriv txpriv;
 };
 
-u32 cw1200_rate_mask_to_wsm(struct cw1200_common *priv, u32 rates)
+u32 ssw101b_rate_mask_to_wsm(struct ssw101b_common *priv, u32 rates)
 {
 	u32 ret = 0;
 	int i;
@@ -422,7 +422,7 @@ u32 cw1200_rate_mask_to_wsm(struct cw1200_common *priv, u32 rates)
 }
 
 static const struct ieee80211_rate *
-cw1200_get_tx_rate(const struct cw1200_common *priv,
+ssw101b_get_tx_rate(const struct ssw101b_common *priv,
 		   const struct ieee80211_tx_rate *rate)
 {
 	if (rate->idx < 0)
@@ -434,8 +434,8 @@ cw1200_get_tx_rate(const struct cw1200_common *priv,
 }
 
 static int
-cw1200_tx_h_calc_link_ids(struct cw1200_common *priv,
-			  struct cw1200_txinfo *t)
+ssw101b_tx_h_calc_link_ids(struct ssw101b_common *priv,
+			  struct ssw101b_txinfo *t)
 {
 	if (t->sta && t->sta_priv->link_id)
 		t->txpriv.raw_link_id =
@@ -447,15 +447,15 @@ cw1200_tx_h_calc_link_ids(struct cw1200_common *priv,
 	else if (is_multicast_ether_addr(t->da)) {
 		if (priv->enable_beacon) {
 			t->txpriv.raw_link_id = 0;
-			t->txpriv.link_id = CW1200_LINK_ID_AFTER_DTIM;
+			t->txpriv.link_id = SSW101B_LINK_ID_AFTER_DTIM;
 		} else {
 			t->txpriv.raw_link_id = 0;
 			t->txpriv.link_id = 0;
 		}
 	} else {
-		t->txpriv.link_id = cw1200_find_link_id(priv, t->da);
+		t->txpriv.link_id = ssw101b_find_link_id(priv, t->da);
 		if (!t->txpriv.link_id)
-			t->txpriv.link_id = cw1200_alloc_link_id(priv, t->da);
+			t->txpriv.link_id = ssw101b_alloc_link_id(priv, t->da);
 		if (!t->txpriv.link_id) {
 			wiphy_err(priv->hw->wiphy,
 				  "No more link IDs available.\n");
@@ -467,13 +467,13 @@ cw1200_tx_h_calc_link_ids(struct cw1200_common *priv,
 		priv->link_id_db[t->txpriv.raw_link_id - 1].timestamp =
 				jiffies;
 	if (t->sta && (t->sta->uapsd_queues & BIT(t->queue)))
-		t->txpriv.link_id = CW1200_LINK_ID_UAPSD;
+		t->txpriv.link_id = SSW101B_LINK_ID_UAPSD;
 	return 0;
 }
 
 static void
-cw1200_tx_h_pm(struct cw1200_common *priv,
-	       struct cw1200_txinfo *t)
+ssw101b_tx_h_pm(struct ssw101b_common *priv,
+	       struct ssw101b_txinfo *t)
 {
 	if (ieee80211_is_auth(t->hdr->frame_control)) {
 		u32 mask = ~BIT(t->txpriv.raw_link_id);
@@ -485,8 +485,8 @@ cw1200_tx_h_pm(struct cw1200_common *priv,
 }
 
 static void
-cw1200_tx_h_calc_tid(struct cw1200_common *priv,
-		     struct cw1200_txinfo *t)
+ssw101b_tx_h_calc_tid(struct ssw101b_common *priv,
+		     struct ssw101b_txinfo *t)
 {
 	if (ieee80211_is_data_qos(t->hdr->frame_control)) {
 		u8 *qos = ieee80211_get_qos_ctl(t->hdr);
@@ -497,8 +497,8 @@ cw1200_tx_h_calc_tid(struct cw1200_common *priv,
 }
 
 static int
-cw1200_tx_h_crypt(struct cw1200_common *priv,
-		  struct cw1200_txinfo *t)
+ssw101b_tx_h_crypt(struct ssw101b_common *priv,
+		  struct ssw101b_txinfo *t)
 {
 	if (!t->tx_info->control.hw_key ||
 	    !ieee80211_has_protected(t->hdr->frame_control))
@@ -514,8 +514,8 @@ cw1200_tx_h_crypt(struct cw1200_common *priv,
 }
 
 static int
-cw1200_tx_h_align(struct cw1200_common *priv,
-		  struct cw1200_txinfo *t,
+ssw101b_tx_h_align(struct ssw101b_common *priv,
+		  struct ssw101b_txinfo *t,
 		  u8 *flags)
 {
 	size_t offset = (size_t)t->skb->data & 3;
@@ -540,13 +540,13 @@ cw1200_tx_h_align(struct cw1200_common *priv,
 	t->hdrlen += offset;
 	t->txpriv.offset += offset;
 	*flags |= WSM_TX_2BYTES_SHIFT;
-	cw1200_debug_tx_align(priv);
+	ssw101b_debug_tx_align(priv);
 	return 0;
 }
 
 static int
-cw1200_tx_h_action(struct cw1200_common *priv,
-		   struct cw1200_txinfo *t)
+ssw101b_tx_h_action(struct ssw101b_common *priv,
+		   struct ssw101b_txinfo *t)
 {
 	struct ieee80211_mgmt *mgmt =
 		(struct ieee80211_mgmt *)t->hdr;
@@ -559,8 +559,8 @@ cw1200_tx_h_action(struct cw1200_common *priv,
 
 /* Add WSM header */
 static struct wsm_tx *
-cw1200_tx_h_wsm(struct cw1200_common *priv,
-		struct cw1200_txinfo *t)
+ssw101b_tx_h_wsm(struct ssw101b_common *priv,
+		struct ssw101b_txinfo *t)
 {
 	struct wsm_tx *wsm;
 
@@ -582,8 +582,8 @@ cw1200_tx_h_wsm(struct cw1200_common *priv,
 
 /* BT Coex specific handling */
 static void
-cw1200_tx_h_bt(struct cw1200_common *priv,
-	       struct cw1200_txinfo *t,
+ssw101b_tx_h_bt(struct ssw101b_common *priv,
+	       struct ssw101b_txinfo *t,
 	       struct wsm_tx *wsm)
 {
 	u8 priority = 0;
@@ -635,8 +635,8 @@ cw1200_tx_h_bt(struct cw1200_common *priv,
 }
 
 static int
-cw1200_tx_h_rate_policy(struct cw1200_common *priv,
-			struct cw1200_txinfo *t,
+ssw101b_tx_h_rate_policy(struct ssw101b_common *priv,
+			struct ssw101b_txinfo *t,
 			struct wsm_tx *wsm)
 {
 	bool tx_policy_renew = false;
@@ -644,16 +644,16 @@ cw1200_tx_h_rate_policy(struct cw1200_common *priv,
 	t->txpriv.rate_id = tx_policy_get(priv,
 		t->tx_info->control.rates, IEEE80211_TX_MAX_RATES,
 		&tx_policy_renew);
-	if (t->txpriv.rate_id == CW1200_INVALID_RATE_ID)
+	if (t->txpriv.rate_id == SSW101B_INVALID_RATE_ID)
 		return -EFAULT;
 
 	wsm->flags |= t->txpriv.rate_id << 4;
 
-	t->rate = cw1200_get_tx_rate(priv,
+	t->rate = ssw101b_get_tx_rate(priv,
 		&t->tx_info->control.rates[0]);
 	wsm->max_tx_rate = t->rate->hw_value;
 	if (t->rate->flags & IEEE80211_TX_RC_MCS) {
-		if (cw1200_ht_greenfield(&priv->ht_info))
+		if (ssw101b_ht_greenfield(&priv->ht_info))
 			wsm->ht_tx_parameters |=
 				__cpu_to_le32(WSM_HT_TX_GREENFIELD);
 		else
@@ -668,10 +668,10 @@ cw1200_tx_h_rate_policy(struct cw1200_common *priv,
 		 * a counter. TODO.
 		 */
 		wsm_lock_tx_async(priv);
-		cw1200_tx_queues_lock(priv);
+		ssw101b_tx_queues_lock(priv);
 		if (queue_work(priv->workqueue,
 			       &priv->tx_policy_upload_work) <= 0) {
-			cw1200_tx_queues_unlock(priv);
+			ssw101b_tx_queues_unlock(priv);
 			wsm_unlock_tx(priv);
 		}
 	}
@@ -679,12 +679,12 @@ cw1200_tx_h_rate_policy(struct cw1200_common *priv,
 }
 
 static bool
-cw1200_tx_h_pm_state(struct cw1200_common *priv,
-		     struct cw1200_txinfo *t)
+ssw101b_tx_h_pm_state(struct ssw101b_common *priv,
+		     struct ssw101b_txinfo *t)
 {
 	int was_buffered = 1;
 
-	if (t->txpriv.link_id == CW1200_LINK_ID_AFTER_DTIM &&
+	if (t->txpriv.link_id == SSW101B_LINK_ID_AFTER_DTIM &&
 	    !priv->buffered_multicasts) {
 		priv->buffered_multicasts = true;
 		if (priv->sta_asleep_mask)
@@ -692,7 +692,7 @@ cw1200_tx_h_pm_state(struct cw1200_common *priv,
 				   &priv->multicast_start_work);
 	}
 
-	if (t->txpriv.raw_link_id && t->txpriv.tid < CW1200_MAX_TID)
+	if (t->txpriv.raw_link_id && t->txpriv.tid < SSW101B_MAX_TID)
 		was_buffered = priv->link_id_db[t->txpriv.raw_link_id - 1].buffered[t->txpriv.tid]++;
 
 	return !was_buffered;
@@ -700,18 +700,18 @@ cw1200_tx_h_pm_state(struct cw1200_common *priv,
 
 /* ******************************************************************** */
 
-void cw1200_tx(struct ieee80211_hw *dev,
+void ssw101b_tx(struct ieee80211_hw *dev,
 	       struct ieee80211_tx_control *control,
 	       struct sk_buff *skb)
 {
-	struct cw1200_common *priv = dev->priv;
-	struct cw1200_txinfo t = {
+	struct ssw101b_common *priv = dev->priv;
+	struct ssw101b_txinfo t = {
 		.skb = skb,
 		.queue = skb_get_queue_mapping(skb),
 		.tx_info = IEEE80211_SKB_CB(skb),
 		.hdr = (struct ieee80211_hdr *)skb->data,
-		.txpriv.tid = CW1200_MAX_TID,
-		.txpriv.rate_id = CW1200_INVALID_RATE_ID,
+		.txpriv.tid = SSW101B_MAX_TID,
+		.txpriv.rate_id = SSW101B_INVALID_RATE_ID,
 	};
 	struct ieee80211_sta *sta;
 	struct wsm_tx *wsm;
@@ -726,13 +726,13 @@ void cw1200_tx(struct ieee80211_hw *dev,
 	t.da = ieee80211_get_DA(t.hdr);
 	if (control) {
 		t.sta = control->sta;
-		t.sta_priv = (struct cw1200_sta_priv *)&t.sta->drv_priv;
+		t.sta_priv = (struct ssw101b_sta_priv *)&t.sta->drv_priv;
 	}
 
 	if (WARN_ON(t.queue >= 4))
 		goto drop;
 
-	ret = cw1200_tx_h_calc_link_ids(priv, &t);
+	ret = ssw101b_tx_h_calc_link_ids(priv, &t);
 	if (ret)
 		goto drop;
 
@@ -740,25 +740,25 @@ void cw1200_tx(struct ieee80211_hw *dev,
 		 skb->len, t.queue, t.txpriv.link_id,
 		 t.txpriv.raw_link_id);
 
-	cw1200_tx_h_pm(priv, &t);
-	cw1200_tx_h_calc_tid(priv, &t);
-	ret = cw1200_tx_h_crypt(priv, &t);
+	ssw101b_tx_h_pm(priv, &t);
+	ssw101b_tx_h_calc_tid(priv, &t);
+	ret = ssw101b_tx_h_crypt(priv, &t);
 	if (ret)
 		goto drop;
-	ret = cw1200_tx_h_align(priv, &t, &flags);
+	ret = ssw101b_tx_h_align(priv, &t, &flags);
 	if (ret)
 		goto drop;
-	ret = cw1200_tx_h_action(priv, &t);
+	ret = ssw101b_tx_h_action(priv, &t);
 	if (ret)
 		goto drop;
-	wsm = cw1200_tx_h_wsm(priv, &t);
+	wsm = ssw101b_tx_h_wsm(priv, &t);
 	if (!wsm) {
 		ret = -ENOMEM;
 		goto drop;
 	}
 	wsm->flags |= flags;
-	cw1200_tx_h_bt(priv, &t, wsm);
-	ret = cw1200_tx_h_rate_policy(priv, &t, wsm);
+	ssw101b_tx_h_bt(priv, &t, wsm);
+	ret = ssw101b_tx_h_rate_policy(priv, &t, wsm);
 	if (ret)
 		goto drop;
 
@@ -766,8 +766,8 @@ void cw1200_tx(struct ieee80211_hw *dev,
 
 	spin_lock_bh(&priv->ps_state_lock);
 	{
-		tid_update = cw1200_tx_h_pm_state(priv, &t);
-		BUG_ON(cw1200_queue_put(&priv->tx_queue[t.queue],
+		tid_update = ssw101b_tx_h_pm_state(priv, &t);
+		BUG_ON(ssw101b_queue_put(&priv->tx_queue[t.queue],
 					t.skb, &t.txpriv));
 	}
 	spin_unlock_bh(&priv->ps_state_lock);
@@ -775,18 +775,18 @@ void cw1200_tx(struct ieee80211_hw *dev,
 	if (tid_update && sta)
 		ieee80211_sta_set_buffered(sta, t.txpriv.tid, true);
 
-	cw1200_bh_wakeup(priv);
+	ssw101b_bh_wakeup(priv);
 
 	return;
 
 drop:
-	cw1200_skb_dtor(priv, skb, &t.txpriv);
+	ssw101b_skb_dtor(priv, skb, &t.txpriv);
 	return;
 }
 
 /* ******************************************************************** */
 
-static int cw1200_handle_action_rx(struct cw1200_common *priv,
+static int ssw101b_handle_action_rx(struct ssw101b_common *priv,
 				   struct sk_buff *skb)
 {
 	struct ieee80211_mgmt *mgmt = (void *)skb->data;
@@ -798,7 +798,7 @@ static int cw1200_handle_action_rx(struct cw1200_common *priv,
 	return 0;
 }
 
-static int cw1200_handle_pspoll(struct cw1200_common *priv,
+static int ssw101b_handle_pspoll(struct ssw101b_common *priv,
 				struct sk_buff *skb)
 {
 	struct ieee80211_sta *sta;
@@ -808,7 +808,7 @@ static int cw1200_handle_pspoll(struct cw1200_common *priv,
 	int drop = 1;
 	int i;
 
-	if (priv->join_status != CW1200_JOIN_STATUS_AP)
+	if (priv->join_status != SSW101B_JOIN_STATUS_AP)
 		goto done;
 	if (memcmp(priv->vif->addr, pspoll->bssid, ETH_ALEN))
 		goto done;
@@ -816,8 +816,8 @@ static int cw1200_handle_pspoll(struct cw1200_common *priv,
 	rcu_read_lock();
 	sta = ieee80211_find_sta(priv->vif, pspoll->ta);
 	if (sta) {
-		struct cw1200_sta_priv *sta_priv;
-		sta_priv = (struct cw1200_sta_priv *)&sta->drv_priv;
+		struct ssw101b_sta_priv *sta_priv;
+		sta_priv = (struct ssw101b_sta_priv *)&sta->drv_priv;
 		link_id = sta_priv->link_id;
 		pspoll_mask = BIT(sta_priv->link_id);
 	}
@@ -830,9 +830,9 @@ static int cw1200_handle_pspoll(struct cw1200_common *priv,
 
 	/* Do not report pspols if data for given link id is queued already. */
 	for (i = 0; i < 4; ++i) {
-		if (cw1200_queue_get_num_queued(&priv->tx_queue[i],
+		if (ssw101b_queue_get_num_queued(&priv->tx_queue[i],
 						pspoll_mask)) {
-			cw1200_bh_wakeup(priv);
+			ssw101b_bh_wakeup(priv);
 			drop = 1;
 			break;
 		}
@@ -844,14 +844,14 @@ done:
 
 /* ******************************************************************** */
 
-void cw1200_tx_confirm_cb(struct cw1200_common *priv,
+void ssw101b_tx_confirm_cb(struct ssw101b_common *priv,
 			  int link_id,
 			  struct wsm_tx_confirm *arg)
 {
-	u8 queue_id = cw1200_queue_get_queue_id(arg->packet_id);
-	struct cw1200_queue *queue = &priv->tx_queue[queue_id];
+	u8 queue_id = ssw101b_queue_get_queue_id(arg->packet_id);
+	struct ssw101b_queue *queue = &priv->tx_queue[queue_id];
 	struct sk_buff *skb;
-	const struct cw1200_txpriv *txpriv;
+	const struct ssw101b_txpriv *txpriv;
 
 	pr_debug("[TX] TX confirm: %d, %d.\n",
 		 arg->status, arg->ack_failures);
@@ -875,12 +875,12 @@ void cw1200_tx_confirm_cb(struct cw1200_common *priv,
 			.stop = 1,
 			.multicast = !link_id,
 		};
-		cw1200_suspend_resume(priv, &suspend);
+		ssw101b_suspend_resume(priv, &suspend);
 		wiphy_warn(priv->hw->wiphy, "Requeue for link_id %d (try %d). STAs asleep: 0x%.8X\n",
 			   link_id,
-			   cw1200_queue_get_generation(arg->packet_id) + 1,
+			   ssw101b_queue_get_generation(arg->packet_id) + 1,
 			   priv->sta_asleep_mask);
-		cw1200_queue_requeue(queue, arg->packet_id);
+		ssw101b_queue_requeue(queue, arg->packet_id);
 		spin_lock_bh(&priv->ps_state_lock);
 		if (!link_id) {
 			priv->buffered_multicasts = true;
@@ -890,14 +890,14 @@ void cw1200_tx_confirm_cb(struct cw1200_common *priv,
 			}
 		}
 		spin_unlock_bh(&priv->ps_state_lock);
-	} else if (!cw1200_queue_get_skb(queue, arg->packet_id,
+	} else if (!ssw101b_queue_get_skb(queue, arg->packet_id,
 					 &skb, &txpriv)) {
 		struct ieee80211_tx_info *tx = IEEE80211_SKB_CB(skb);
 		int tx_count = arg->ack_failures;
 		u8 ht_flags = 0;
 		int i;
 
-		if (cw1200_ht_greenfield(&priv->ht_info))
+		if (ssw101b_ht_greenfield(&priv->ht_info))
 			ht_flags |= IEEE80211_TX_RC_GREEN_FIELD;
 
 		spin_lock(&priv->bss_loss_lock);
@@ -905,10 +905,10 @@ void cw1200_tx_confirm_cb(struct cw1200_common *priv,
 		    arg->packet_id == priv->bss_loss_confirm_id) {
 			if (arg->status) {
 				/* Recovery failed */
-				__cw1200_cqm_bssloss_sm(priv, 0, 0, 1);
+				__ssw101b_cqm_bssloss_sm(priv, 0, 0, 1);
 			} else {
 				/* Recovery succeeded */
-				__cw1200_cqm_bssloss_sm(priv, 0, 1, 0);
+				__ssw101b_cqm_bssloss_sm(priv, 0, 1, 0);
 			}
 		}
 		spin_unlock(&priv->bss_loss_lock);
@@ -916,13 +916,13 @@ void cw1200_tx_confirm_cb(struct cw1200_common *priv,
 		if (!arg->status) {
 			tx->flags |= IEEE80211_TX_STAT_ACK;
 			++tx_count;
-			cw1200_debug_txed(priv);
+			ssw101b_debug_txed(priv);
 			if (arg->flags & WSM_TX_STATUS_AGGREGATION) {
 				/* Do not report aggregation to mac80211:
 				 * it confuses minstrel a lot.
 				 */
 				/* tx->flags |= IEEE80211_TX_STAT_AMPDU; */
-				cw1200_debug_txed_agg(priv);
+				ssw101b_debug_txed_agg(priv);
 			}
 		} else {
 			if (tx_count)
@@ -950,13 +950,13 @@ void cw1200_tx_confirm_cb(struct cw1200_common *priv,
 			if (tx->control.hw_key->cipher == WLAN_CIPHER_SUITE_TKIP)
 				skb_trim(skb, skb->len - 8); /* MIC space */
 		}
-		cw1200_queue_remove(queue, arg->packet_id);
+		ssw101b_queue_remove(queue, arg->packet_id);
 	}
 	/* XXX TODO:  Only wake if there are pending transmits.. */
-	cw1200_bh_wakeup(priv);
+	ssw101b_bh_wakeup(priv);
 }
 
-static void cw1200_notify_buffered_tx(struct cw1200_common *priv,
+static void ssw101b_notify_buffered_tx(struct ssw101b_common *priv,
 			       struct sk_buff *skb, int link_id, int tid)
 {
 	struct ieee80211_sta *sta;
@@ -964,7 +964,7 @@ static void cw1200_notify_buffered_tx(struct cw1200_common *priv,
 	u8 *buffered;
 	u8 still_buffered = 0;
 
-	if (link_id && tid < CW1200_MAX_TID) {
+	if (link_id && tid < SSW101B_MAX_TID) {
 		buffered = priv->link_id_db
 				[link_id - 1].buffered;
 
@@ -973,7 +973,7 @@ static void cw1200_notify_buffered_tx(struct cw1200_common *priv,
 			still_buffered = --buffered[tid];
 		spin_unlock_bh(&priv->ps_state_lock);
 
-		if (!still_buffered && tid < CW1200_MAX_TID) {
+		if (!still_buffered && tid < SSW101B_MAX_TID) {
 			hdr = (struct ieee80211_hdr *)skb->data;
 			rcu_read_lock();
 			sta = ieee80211_find_sta(priv->vif, hdr->addr1);
@@ -984,20 +984,20 @@ static void cw1200_notify_buffered_tx(struct cw1200_common *priv,
 	}
 }
 
-void cw1200_skb_dtor(struct cw1200_common *priv,
+void ssw101b_skb_dtor(struct ssw101b_common *priv,
 		     struct sk_buff *skb,
-		     const struct cw1200_txpriv *txpriv)
+		     const struct ssw101b_txpriv *txpriv)
 {
 	skb_pull(skb, txpriv->offset);
-	if (txpriv->rate_id != CW1200_INVALID_RATE_ID) {
-		cw1200_notify_buffered_tx(priv, skb,
+	if (txpriv->rate_id != SSW101B_INVALID_RATE_ID) {
+		ssw101b_notify_buffered_tx(priv, skb,
 					  txpriv->raw_link_id, txpriv->tid);
 		tx_policy_put(priv, txpriv->rate_id);
 	}
 	ieee80211_tx_status_skb(priv->hw, skb);
 }
 
-void cw1200_rx_cb(struct cw1200_common *priv,
+void ssw101b_rx_cb(struct ssw101b_common *priv,
 		  struct wsm_rx *arg,
 		  int link_id,
 		  struct sk_buff **skb_p)
@@ -1006,7 +1006,7 @@ void cw1200_rx_cb(struct cw1200_common *priv,
 	struct ieee80211_rx_status *hdr = IEEE80211_SKB_RXCB(skb);
 	struct ieee80211_hdr *frame = (struct ieee80211_hdr *)skb->data;
 	struct ieee80211_mgmt *mgmt = (struct ieee80211_mgmt *)skb->data;
-	struct cw1200_link_entry *entry = NULL;
+	struct ssw101b_link_entry *entry = NULL;
 	unsigned long grace_period;
 
 	bool early_data = false;
@@ -1019,9 +1019,9 @@ void cw1200_rx_cb(struct cw1200_common *priv,
 		goto drop;
 	}
 
-	if (link_id && link_id <= CW1200_MAX_STA_IN_AP_MODE) {
+	if (link_id && link_id <= SSW101B_MAX_STA_IN_AP_MODE) {
 		entry =	&priv->link_id_db[link_id - 1];
-		if (entry->status == CW1200_LINK_SOFT &&
+		if (entry->status == SSW101B_LINK_SOFT &&
 		    ieee80211_is_data(frame->frame_control))
 			early_data = true;
 		entry->timestamp = jiffies;
@@ -1068,7 +1068,7 @@ void cw1200_rx_cb(struct cw1200_common *priv,
 	}
 
 	if (ieee80211_is_pspoll(frame->frame_control))
-		if (cw1200_handle_pspoll(priv, skb))
+		if (ssw101b_handle_pspoll(priv, skb))
 			goto drop;
 
 	hdr->band = ((arg->channel_number & 0xff00) ||
@@ -1149,13 +1149,13 @@ void cw1200_rx_cb(struct cw1200_common *priv,
 		hdr->mactime = 0;
 	}
 
-	cw1200_debug_rxed(priv);
+	ssw101b_debug_rxed(priv);
 	if (arg->flags & WSM_RX_STATUS_AGGREGATE)
-		cw1200_debug_rxed_agg(priv);
+		ssw101b_debug_rxed_agg(priv);
 
 	if (ieee80211_is_action(frame->frame_control) &&
 	    (arg->flags & WSM_RX_STATUS_ADDRESS1)) {
-		if (cw1200_handle_action_rx(priv, skb))
+		if (ssw101b_handle_action_rx(priv, skb))
 			return;
 	} else if (ieee80211_is_beacon(frame->frame_control) &&
 		   !arg->status && priv->vif &&
@@ -1197,12 +1197,12 @@ void cw1200_rx_cb(struct cw1200_common *priv,
 		grace_period = 5 * HZ;
 	else
 		grace_period = 1 * HZ;
-	cw1200_pm_stay_awake(&priv->pm_state, grace_period);
+	ssw101b_pm_stay_awake(&priv->pm_state, grace_period);
 
 	if (early_data) {
 		spin_lock_bh(&priv->ps_state_lock);
 		/* Double-check status with lock held */
-		if (entry->status == CW1200_LINK_SOFT)
+		if (entry->status == SSW101B_LINK_SOFT)
 			skb_queue_tail(&entry->rx_queue, skb);
 		else
 			ieee80211_rx_irqsafe(priv->hw, skb);
@@ -1222,7 +1222,7 @@ drop:
 /* ******************************************************************** */
 /* Security								*/
 
-int cw1200_alloc_key(struct cw1200_common *priv)
+int ssw101b_alloc_key(struct ssw101b_common *priv)
 {
 	int idx;
 
@@ -1235,20 +1235,20 @@ int cw1200_alloc_key(struct cw1200_common *priv)
 	return idx;
 }
 
-void cw1200_free_key(struct cw1200_common *priv, int idx)
+void ssw101b_free_key(struct ssw101b_common *priv, int idx)
 {
 	BUG_ON(!(priv->key_map & BIT(idx)));
 	memset(&priv->keys[idx], 0, sizeof(priv->keys[idx]));
 	priv->key_map &= ~BIT(idx);
 }
 
-void cw1200_free_keys(struct cw1200_common *priv)
+void ssw101b_free_keys(struct ssw101b_common *priv)
 {
 	memset(&priv->keys, 0, sizeof(priv->keys));
 	priv->key_map = 0;
 }
 
-int cw1200_upload_keys(struct cw1200_common *priv)
+int ssw101b_upload_keys(struct ssw101b_common *priv)
 {
 	int idx, ret = 0;
 	for (idx = 0; idx <= WSM_KEY_MAX_INDEX; ++idx)
@@ -1261,15 +1261,15 @@ int cw1200_upload_keys(struct cw1200_common *priv)
 }
 
 /* Workaround for WFD test case 6.1.10 */
-void cw1200_link_id_reset(struct work_struct *work)
+void ssw101b_link_id_reset(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, linkid_reset_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, linkid_reset_work);
 	int temp_linkid;
 
 	if (!priv->action_linkid) {
 		/* In GO mode we can receive ACTION frames without a linkID */
-		temp_linkid = cw1200_alloc_link_id(priv,
+		temp_linkid = ssw101b_alloc_link_id(priv,
 				&priv->action_frame_sa[0]);
 		WARN_ON(!temp_linkid);
 		if (temp_linkid) {
@@ -1280,7 +1280,7 @@ void cw1200_link_id_reset(struct work_struct *work)
 			priv->link_id_db[temp_linkid - 1].prev_status =
 				priv->link_id_db[temp_linkid - 1].status;
 			priv->link_id_db[temp_linkid - 1].status =
-				CW1200_LINK_RESET;
+				SSW101B_LINK_RESET;
 			spin_unlock_bh(&priv->ps_state_lock);
 			wsm_lock_tx_async(priv);
 			if (queue_work(priv->workqueue,
@@ -1292,7 +1292,7 @@ void cw1200_link_id_reset(struct work_struct *work)
 		priv->link_id_db[priv->action_linkid - 1].prev_status =
 			priv->link_id_db[priv->action_linkid - 1].status;
 		priv->link_id_db[priv->action_linkid - 1].status =
-			CW1200_LINK_RESET_REMAP;
+			SSW101B_LINK_RESET_REMAP;
 		spin_unlock_bh(&priv->ps_state_lock);
 		wsm_lock_tx_async(priv);
 		if (queue_work(priv->workqueue, &priv->link_id_work) <= 0)
@@ -1301,11 +1301,11 @@ void cw1200_link_id_reset(struct work_struct *work)
 	}
 }
 
-int cw1200_find_link_id(struct cw1200_common *priv, const u8 *mac)
+int ssw101b_find_link_id(struct ssw101b_common *priv, const u8 *mac)
 {
 	int i, ret = 0;
 	spin_lock_bh(&priv->ps_state_lock);
-	for (i = 0; i < CW1200_MAX_STA_IN_AP_MODE; ++i) {
+	for (i = 0; i < SSW101B_MAX_STA_IN_AP_MODE; ++i) {
 		if (!memcmp(mac, priv->link_id_db[i].mac, ETH_ALEN) &&
 		    priv->link_id_db[i].status) {
 			priv->link_id_db[i].timestamp = jiffies;
@@ -1317,18 +1317,18 @@ int cw1200_find_link_id(struct cw1200_common *priv, const u8 *mac)
 	return ret;
 }
 
-int cw1200_alloc_link_id(struct cw1200_common *priv, const u8 *mac)
+int ssw101b_alloc_link_id(struct ssw101b_common *priv, const u8 *mac)
 {
 	int i, ret = 0;
 	unsigned long max_inactivity = 0;
 	unsigned long now = jiffies;
 
 	spin_lock_bh(&priv->ps_state_lock);
-	for (i = 0; i < CW1200_MAX_STA_IN_AP_MODE; ++i) {
+	for (i = 0; i < SSW101B_MAX_STA_IN_AP_MODE; ++i) {
 		if (!priv->link_id_db[i].status) {
 			ret = i + 1;
 			break;
-		} else if (priv->link_id_db[i].status != CW1200_LINK_HARD &&
+		} else if (priv->link_id_db[i].status != SSW101B_LINK_HARD &&
 			   !priv->tx_queue_stats.link_map_cache[i + 1]) {
 			unsigned long inactivity =
 				now - priv->link_id_db[i].timestamp;
@@ -1339,11 +1339,11 @@ int cw1200_alloc_link_id(struct cw1200_common *priv, const u8 *mac)
 		}
 	}
 	if (ret) {
-		struct cw1200_link_entry *entry = &priv->link_id_db[ret - 1];
+		struct ssw101b_link_entry *entry = &priv->link_id_db[ret - 1];
 		pr_debug("[AP] STA added, link_id: %d\n", ret);
-		entry->status = CW1200_LINK_RESERVE;
+		entry->status = SSW101B_LINK_RESERVE;
 		memcpy(&entry->mac, mac, ETH_ALEN);
-		memset(&entry->buffered, 0, CW1200_MAX_TID);
+		memset(&entry->buffered, 0, SSW101B_MAX_TID);
 		skb_queue_head_init(&entry->rx_queue);
 		wsm_lock_tx_async(priv);
 		if (queue_work(priv->workqueue, &priv->link_id_work) <= 0)
@@ -1357,19 +1357,19 @@ int cw1200_alloc_link_id(struct cw1200_common *priv, const u8 *mac)
 	return ret;
 }
 
-void cw1200_link_id_work(struct work_struct *work)
+void ssw101b_link_id_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, link_id_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, link_id_work);
 	wsm_flush_tx(priv);
-	cw1200_link_id_gc_work(&priv->link_id_gc_work.work);
+	ssw101b_link_id_gc_work(&priv->link_id_gc_work.work);
 	wsm_unlock_tx(priv);
 }
 
-void cw1200_link_id_gc_work(struct work_struct *work)
+void ssw101b_link_id_gc_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, link_id_gc_work.work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, link_id_gc_work.work);
 	struct wsm_reset reset = {
 		.reset_statistics = false,
 	};
@@ -1383,16 +1383,16 @@ void cw1200_link_id_gc_work(struct work_struct *work)
 	u32 mask;
 	int i;
 
-	if (priv->join_status != CW1200_JOIN_STATUS_AP)
+	if (priv->join_status != SSW101B_JOIN_STATUS_AP)
 		return;
 
 	wsm_lock_tx(priv);
 	spin_lock_bh(&priv->ps_state_lock);
-	for (i = 0; i < CW1200_MAX_STA_IN_AP_MODE; ++i) {
+	for (i = 0; i < SSW101B_MAX_STA_IN_AP_MODE; ++i) {
 		need_reset = false;
 		mask = BIT(i + 1);
-		if (priv->link_id_db[i].status == CW1200_LINK_RESERVE ||
-		    (priv->link_id_db[i].status == CW1200_LINK_HARD &&
+		if (priv->link_id_db[i].status == SSW101B_LINK_RESERVE ||
+		    (priv->link_id_db[i].status == SSW101B_LINK_HARD &&
 		     !(priv->link_id_map & mask))) {
 			if (priv->link_id_map & mask) {
 				priv->sta_asleep_mask &= ~mask;
@@ -1400,8 +1400,8 @@ void cw1200_link_id_gc_work(struct work_struct *work)
 				need_reset = true;
 			}
 			priv->link_id_map |= mask;
-			if (priv->link_id_db[i].status != CW1200_LINK_HARD)
-				priv->link_id_db[i].status = CW1200_LINK_SOFT;
+			if (priv->link_id_db[i].status != SSW101B_LINK_HARD)
+				priv->link_id_db[i].status = SSW101B_LINK_SOFT;
 			memcpy(map_link.mac_addr, priv->link_id_db[i].mac,
 			       ETH_ALEN);
 			spin_unlock_bh(&priv->ps_state_lock);
@@ -1411,14 +1411,14 @@ void cw1200_link_id_gc_work(struct work_struct *work)
 			}
 			map_link.link_id = i + 1;
 			wsm_map_link(priv, &map_link);
-			next_gc = min(next_gc, CW1200_LINK_ID_GC_TIMEOUT);
+			next_gc = min(next_gc, SSW101B_LINK_ID_GC_TIMEOUT);
 			spin_lock_bh(&priv->ps_state_lock);
-		} else if (priv->link_id_db[i].status == CW1200_LINK_SOFT) {
+		} else if (priv->link_id_db[i].status == SSW101B_LINK_SOFT) {
 			ttl = priv->link_id_db[i].timestamp - now +
-					CW1200_LINK_ID_GC_TIMEOUT;
+					SSW101B_LINK_ID_GC_TIMEOUT;
 			if (ttl <= 0) {
 				need_reset = true;
-				priv->link_id_db[i].status = CW1200_LINK_OFF;
+				priv->link_id_db[i].status = SSW101B_LINK_OFF;
 				priv->link_id_map &= ~mask;
 				priv->sta_asleep_mask &= ~mask;
 				priv->pspoll_mask &= ~mask;
@@ -1430,9 +1430,9 @@ void cw1200_link_id_gc_work(struct work_struct *work)
 			} else {
 				next_gc = min_t(unsigned long, next_gc, ttl);
 			}
-		} else if (priv->link_id_db[i].status == CW1200_LINK_RESET ||
+		} else if (priv->link_id_db[i].status == SSW101B_LINK_RESET ||
 				priv->link_id_db[i].status ==
-				CW1200_LINK_RESET_REMAP) {
+				SSW101B_LINK_RESET_REMAP) {
 			int status = priv->link_id_db[i].status;
 			priv->link_id_db[i].status =
 					priv->link_id_db[i].prev_status;
@@ -1440,14 +1440,14 @@ void cw1200_link_id_gc_work(struct work_struct *work)
 			reset.link_id = i + 1;
 			spin_unlock_bh(&priv->ps_state_lock);
 			wsm_reset(priv, &reset);
-			if (status == CW1200_LINK_RESET_REMAP) {
+			if (status == SSW101B_LINK_RESET_REMAP) {
 				memcpy(map_link.mac_addr,
 				       priv->link_id_db[i].mac,
 				       ETH_ALEN);
 				map_link.link_id = i + 1;
 				wsm_map_link(priv, &map_link);
 				next_gc = min(next_gc,
-						CW1200_LINK_ID_GC_TIMEOUT);
+						SSW101B_LINK_ID_GC_TIMEOUT);
 			}
 			spin_lock_bh(&priv->ps_state_lock);
 		}

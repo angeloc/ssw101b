@@ -11,17 +11,17 @@
  * Author: Ajitpal Singh <ajitpal.singh@stericsson.com>
  */
 
-#ifndef CW1200_HWIO_H_INCLUDED
-#define CW1200_HWIO_H_INCLUDED
+#ifndef SSW101B_HWIO_H_INCLUDED
+#define SSW101B_HWIO_H_INCLUDED
 
-/* extern */ struct cw1200_common;
+/* extern */ struct ssw101b_common;
 
-#define CW1200_CUT_11_ID_STR		(0x302E3830)
-#define CW1200_CUT_22_ID_STR1		(0x302e3132)
-#define CW1200_CUT_22_ID_STR2		(0x32302e30)
-#define CW1200_CUT_22_ID_STR3		(0x3335)
-#define CW1200_CUT_ID_ADDR		(0xFFF17F90)
-#define CW1200_CUT2_ID_ADDR		(0xFFF1FF90)
+#define SSW101B_CUT_11_ID_STR		(0x302E3830)
+#define SSW101B_CUT_22_ID_STR1		(0x302e3132)
+#define SSW101B_CUT_22_ID_STR2		(0x32302e30)
+#define SSW101B_CUT_22_ID_STR3		(0x3335)
+#define SSW101B_CUT_ID_ADDR		(0xFFF17F90)
+#define SSW101B_CUT2_ID_ADDR		(0xFFF1FF90)
 
 /* Download control area */
 /* boot loader start address in SRAM */
@@ -92,7 +92,7 @@ struct download_cntl_t {
 #define PAC_BASE_ADDRESS_SILICON	(SYS_BASE_ADDR_SILICON + 0x09000000)
 #define PAC_SHARED_MEMORY_SILICON	(PAC_BASE_ADDRESS_SILICON)
 
-#define CW1200_APB(addr)		(PAC_SHARED_MEMORY_SILICON + (addr))
+#define SSW101B_APB(addr)		(PAC_SHARED_MEMORY_SILICON + (addr))
 
 /* Device register definitions */
 
@@ -153,92 +153,92 @@ struct download_cntl_t {
 #define ST90TDS_CONF_RDY_ENABLE		(BIT(17))
 #define ST90TDS_CONF_IRQ_RDY_ENABLE	(BIT(16)|BIT(17))
 
-int cw1200_data_read(struct cw1200_common *priv,
+int ssw101b_data_read(struct ssw101b_common *priv,
 		     void *buf, size_t buf_len);
-int cw1200_data_write(struct cw1200_common *priv,
+int ssw101b_data_write(struct ssw101b_common *priv,
 		      const void *buf, size_t buf_len);
 
-int cw1200_reg_read(struct cw1200_common *priv, u16 addr,
+int ssw101b_reg_read(struct ssw101b_common *priv, u16 addr,
 		    void *buf, size_t buf_len);
-int cw1200_reg_write(struct cw1200_common *priv, u16 addr,
+int ssw101b_reg_write(struct ssw101b_common *priv, u16 addr,
 		     const void *buf, size_t buf_len);
 
-static inline int cw1200_reg_read_16(struct cw1200_common *priv,
+static inline int ssw101b_reg_read_16(struct ssw101b_common *priv,
 				     u16 addr, u16 *val)
 {
 	__le32 tmp;
 	int i;
-	i = cw1200_reg_read(priv, addr, &tmp, sizeof(tmp));
+	i = ssw101b_reg_read(priv, addr, &tmp, sizeof(tmp));
 	*val = le32_to_cpu(tmp) & 0xfffff;
 	return i;
 }
 
-static inline int cw1200_reg_write_16(struct cw1200_common *priv,
+static inline int ssw101b_reg_write_16(struct ssw101b_common *priv,
 				      u16 addr, u16 val)
 {
 	__le32 tmp = cpu_to_le32((u32)val);
-	return cw1200_reg_write(priv, addr, &tmp, sizeof(tmp));
+	return ssw101b_reg_write(priv, addr, &tmp, sizeof(tmp));
 }
 
-static inline int cw1200_reg_read_32(struct cw1200_common *priv,
+static inline int ssw101b_reg_read_32(struct ssw101b_common *priv,
 				     u16 addr, u32 *val)
 {
 	__le32 tmp;
-	int i = cw1200_reg_read(priv, addr, &tmp, sizeof(tmp));
+	int i = ssw101b_reg_read(priv, addr, &tmp, sizeof(tmp));
 	*val = le32_to_cpu(tmp);
 	return i;
 }
 
-static inline int cw1200_reg_write_32(struct cw1200_common *priv,
+static inline int ssw101b_reg_write_32(struct ssw101b_common *priv,
 				      u16 addr, u32 val)
 {
 	__le32 tmp = cpu_to_le32(val);
-	return cw1200_reg_write(priv, addr, &tmp, sizeof(val));
+	return ssw101b_reg_write(priv, addr, &tmp, sizeof(val));
 }
 
-int cw1200_indirect_read(struct cw1200_common *priv, u32 addr, void *buf,
+int ssw101b_indirect_read(struct ssw101b_common *priv, u32 addr, void *buf,
 			 size_t buf_len, u32 prefetch, u16 port_addr);
-int cw1200_apb_write(struct cw1200_common *priv, u32 addr, const void *buf,
+int ssw101b_apb_write(struct ssw101b_common *priv, u32 addr, const void *buf,
 		     size_t buf_len);
 
-static inline int cw1200_apb_read(struct cw1200_common *priv, u32 addr,
+static inline int ssw101b_apb_read(struct ssw101b_common *priv, u32 addr,
 				  void *buf, size_t buf_len)
 {
-	return cw1200_indirect_read(priv, addr, buf, buf_len,
+	return ssw101b_indirect_read(priv, addr, buf, buf_len,
 				    ST90TDS_CONFIG_PRFETCH_BIT,
 				    ST90TDS_SRAM_DPORT_REG_ID);
 }
 
-static inline int cw1200_ahb_read(struct cw1200_common *priv, u32 addr,
+static inline int ssw101b_ahb_read(struct ssw101b_common *priv, u32 addr,
 				  void *buf, size_t buf_len)
 {
-	return cw1200_indirect_read(priv, addr, buf, buf_len,
+	return ssw101b_indirect_read(priv, addr, buf, buf_len,
 				    ST90TDS_CONFIG_AHB_PRFETCH_BIT,
 				    ST90TDS_AHB_DPORT_REG_ID);
 }
 
-static inline int cw1200_apb_read_32(struct cw1200_common *priv,
+static inline int ssw101b_apb_read_32(struct ssw101b_common *priv,
 				     u32 addr, u32 *val)
 {
 	__le32 tmp;
-	int i = cw1200_apb_read(priv, addr, &tmp, sizeof(tmp));
+	int i = ssw101b_apb_read(priv, addr, &tmp, sizeof(tmp));
 	*val = le32_to_cpu(tmp);
 	return i;
 }
 
-static inline int cw1200_apb_write_32(struct cw1200_common *priv,
+static inline int ssw101b_apb_write_32(struct ssw101b_common *priv,
 				      u32 addr, u32 val)
 {
 	__le32 tmp = cpu_to_le32(val);
-	return cw1200_apb_write(priv, addr, &tmp, sizeof(val));
+	return ssw101b_apb_write(priv, addr, &tmp, sizeof(val));
 }
-static inline int cw1200_ahb_read_32(struct cw1200_common *priv,
+static inline int ssw101b_ahb_read_32(struct ssw101b_common *priv,
 				     u32 addr, u32 *val)
 {
 	__le32 tmp;
-	int i = cw1200_ahb_read(priv, addr, &tmp, sizeof(tmp));
+	int i = ssw101b_ahb_read(priv, addr, &tmp, sizeof(tmp));
 	*val = le32_to_cpu(tmp);
 	return i;
 }
 
-#endif /* CW1200_HWIO_H_INCLUDED */
+#endif /* SSW101B_HWIO_H_INCLUDED */

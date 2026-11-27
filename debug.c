@@ -10,12 +10,12 @@
 #include <linux/module.h>
 #include <linux/debugfs.h>
 #include <linux/seq_file.h>
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "debug.h"
 #include "fwio.h"
 
 /* join_status */
-static const char * const cw1200_debug_join_status[] = {
+static const char * const ssw101b_debug_join_status[] = {
 	"passive",
 	"monitor",
 	"station (joining)",
@@ -26,14 +26,14 @@ static const char * const cw1200_debug_join_status[] = {
 };
 
 /* WSM_JOIN_PREAMBLE_... */
-static const char * const cw1200_debug_preamble[] = {
+static const char * const ssw101b_debug_preamble[] = {
 	"long",
 	"short",
 	"long on 1 and 2 Mbps",
 };
 
 
-static const char * const cw1200_debug_link_id[] = {
+static const char * const ssw101b_debug_link_id[] = {
 	"OFF",
 	"REQ",
 	"SOFT",
@@ -42,7 +42,7 @@ static const char * const cw1200_debug_link_id[] = {
 	"RESET_REMAP",
 };
 
-static const char *cw1200_debug_mode(int mode)
+static const char *ssw101b_debug_mode(int mode)
 {
 	switch (mode) {
 	case NL80211_IFTYPE_UNSPECIFIED:
@@ -66,8 +66,8 @@ static const char *cw1200_debug_mode(int mode)
 	}
 }
 
-static void cw1200_queue_status_show(struct seq_file *seq,
-				     struct cw1200_queue *q)
+static void ssw101b_queue_status_show(struct seq_file *seq,
+				     struct ssw101b_queue *q)
 {
 	int i;
 	seq_printf(seq, "Queue       %d:\n", q->queue_id);
@@ -83,8 +83,8 @@ static void cw1200_queue_status_show(struct seq_file *seq,
 	seq_printf(seq, "<-%zu\n", q->stats->map_capacity);
 }
 
-static void cw1200_debug_print_map(struct seq_file *seq,
-				   struct cw1200_common *priv,
+static void ssw101b_debug_print_map(struct seq_file *seq,
+				   struct ssw101b_common *priv,
 				   const char *label,
 				   u32 map)
 {
@@ -95,19 +95,19 @@ static void cw1200_debug_print_map(struct seq_file *seq,
 	seq_printf(seq, "<-%zu\n", priv->tx_queue_stats.map_capacity - 1);
 }
 
-static int cw1200_status_show(struct seq_file *seq, void *v)
+static int ssw101b_status_show(struct seq_file *seq, void *v)
 {
 	int i;
 	struct list_head *item;
-	struct cw1200_common *priv = seq->private;
-	struct cw1200_debug_priv *d = priv->debug;
+	struct ssw101b_common *priv = seq->private;
+	struct ssw101b_debug_priv *d = priv->debug;
 
 	seq_puts(seq,   "CW1200 Wireless LAN driver status\n");
 	seq_printf(seq, "Hardware:   %d.%d\n",
 		   priv->wsm_caps.hw_id,
 		   priv->wsm_caps.hw_subid);
 	seq_printf(seq, "Firmware:   %s %d.%d\n",
-		   cw1200_fw_types[priv->wsm_caps.fw_type],
+		   ssw101b_fw_types[priv->wsm_caps.fw_type],
 		   priv->wsm_caps.fw_ver,
 		   priv->wsm_caps.fw_build);
 	seq_printf(seq, "FW API:     %d\n",
@@ -117,10 +117,10 @@ static int cw1200_status_show(struct seq_file *seq, void *v)
 	seq_printf(seq, "FW label:  '%s'\n",
 		   priv->wsm_caps.fw_label);
 	seq_printf(seq, "Mode:       %s%s\n",
-		   cw1200_debug_mode(priv->mode),
+		   ssw101b_debug_mode(priv->mode),
 		   priv->listening ? " (listening)" : "");
 	seq_printf(seq, "Join state: %s\n",
-		   cw1200_debug_join_status[priv->join_status]);
+		   ssw101b_debug_join_status[priv->join_status]);
 	if (priv->channel)
 		seq_printf(seq, "Channel:    %d%s\n",
 			   priv->channel->hw_value,
@@ -152,7 +152,7 @@ static int cw1200_status_show(struct seq_file *seq, void *v)
 			   priv->edca.params[i].txop_limit,
 			   priv->edca.params[i].max_rx_lifetime);
 
-	if (priv->join_status == CW1200_JOIN_STATUS_STA) {
+	if (priv->join_status == SSW101B_JOIN_STATUS_STA) {
 		static const char *pm_mode = "unknown";
 		switch (priv->powersave_mode.mode) {
 		case WSM_PSM_ACTIVE:
@@ -166,7 +166,7 @@ static int cw1200_status_show(struct seq_file *seq, void *v)
 			break;
 		}
 		seq_printf(seq, "Preamble:   %s\n",
-			   cw1200_debug_preamble[priv->association_mode.preamble]);
+			   ssw101b_debug_preamble[priv->association_mode.preamble]);
 		seq_printf(seq, "AMPDU spcn: %d\n",
 			   priv->association_mode.mpdu_start_spacing);
 		seq_printf(seq, "Basic rate: 0x%.8X\n",
@@ -180,12 +180,12 @@ static int cw1200_status_show(struct seq_file *seq, void *v)
 		seq_printf(seq, "Powersave:  %s\n", pm_mode);
 	}
 	seq_printf(seq, "HT:         %s\n",
-		   cw1200_is_ht(&priv->ht_info) ? "on" : "off");
-	if (cw1200_is_ht(&priv->ht_info)) {
+		   ssw101b_is_ht(&priv->ht_info) ? "on" : "off");
+	if (ssw101b_is_ht(&priv->ht_info)) {
 		seq_printf(seq, "Greenfield: %s\n",
-			   cw1200_ht_greenfield(&priv->ht_info) ? "yes" : "no");
+			   ssw101b_ht_greenfield(&priv->ht_info) ? "yes" : "no");
 		seq_printf(seq, "AMPDU dens: %d\n",
-			   cw1200_ht_ampdu_density(&priv->ht_info));
+			   ssw101b_ht_ampdu_density(&priv->ht_info));
 	}
 	seq_printf(seq, "RSSI thold: %d\n",
 		   priv->cqm_rssi_thold);
@@ -204,24 +204,24 @@ static int cw1200_status_show(struct seq_file *seq, void *v)
 
 	seq_puts(seq, "\n");
 	for (i = 0; i < 4; ++i) {
-		cw1200_queue_status_show(seq, &priv->tx_queue[i]);
+		ssw101b_queue_status_show(seq, &priv->tx_queue[i]);
 		seq_puts(seq, "\n");
 	}
 
-	cw1200_debug_print_map(seq, priv, "Link map:   ",
+	ssw101b_debug_print_map(seq, priv, "Link map:   ",
 			       priv->link_id_map);
-	cw1200_debug_print_map(seq, priv, "Asleep map: ",
+	ssw101b_debug_print_map(seq, priv, "Asleep map: ",
 			       priv->sta_asleep_mask);
-	cw1200_debug_print_map(seq, priv, "PSPOLL map: ",
+	ssw101b_debug_print_map(seq, priv, "PSPOLL map: ",
 			       priv->pspoll_mask);
 
 	seq_puts(seq, "\n");
 
-	for (i = 0; i < CW1200_MAX_STA_IN_AP_MODE; ++i) {
+	for (i = 0; i < SSW101B_MAX_STA_IN_AP_MODE; ++i) {
 		if (priv->link_id_db[i].status) {
 			seq_printf(seq, "Link %d:     %s, %pM\n",
 				   i + 1,
-				   cw1200_debug_link_id[priv->link_id_db[i].status],
+				   ssw101b_debug_link_id[priv->link_id_db[i].status],
 				   priv->link_id_db[i].mac);
 		}
 	}
@@ -286,12 +286,12 @@ static int cw1200_status_show(struct seq_file *seq, void *v)
 	return 0;
 }
 
-DEFINE_SHOW_ATTRIBUTE(cw1200_status);
+DEFINE_SHOW_ATTRIBUTE(ssw101b_status);
 
-static int cw1200_counters_show(struct seq_file *seq, void *v)
+static int ssw101b_counters_show(struct seq_file *seq, void *v)
 {
 	int ret;
-	struct cw1200_common *priv = seq->private;
+	struct ssw101b_common *priv = seq->private;
 	struct wsm_mib_counters_table counters;
 
 	ret = wsm_get_counters_table(priv, &counters);
@@ -330,12 +330,12 @@ static int cw1200_counters_show(struct seq_file *seq, void *v)
 	return 0;
 }
 
-DEFINE_SHOW_ATTRIBUTE(cw1200_counters);
+DEFINE_SHOW_ATTRIBUTE(ssw101b_counters);
 
-static ssize_t cw1200_wsm_dumps(struct file *file,
+static ssize_t ssw101b_wsm_dumps(struct file *file,
 	const char __user *user_buf, size_t count, loff_t *ppos)
 {
-	struct cw1200_common *priv = file->private_data;
+	struct ssw101b_common *priv = file->private_data;
 	char buf[1];
 
 	if (!count)
@@ -353,33 +353,33 @@ static ssize_t cw1200_wsm_dumps(struct file *file,
 
 static const struct file_operations fops_wsm_dumps = {
 	.open = simple_open,
-	.write = cw1200_wsm_dumps,
+	.write = ssw101b_wsm_dumps,
 	.llseek = default_llseek,
 };
 
-int cw1200_debug_init(struct cw1200_common *priv)
+int ssw101b_debug_init(struct ssw101b_common *priv)
 {
 	int ret = -ENOMEM;
-	struct cw1200_debug_priv *d = kzalloc_obj(struct cw1200_debug_priv);
+	struct ssw101b_debug_priv *d = kzalloc_obj(struct ssw101b_debug_priv);
 	priv->debug = d;
 	if (!d)
 		return ret;
 
-	d->debugfs_phy = debugfs_create_dir("cw1200",
+	d->debugfs_phy = debugfs_create_dir("ssw101b",
 					    priv->hw->wiphy->debugfsdir);
 	debugfs_create_file("status", 0400, d->debugfs_phy, priv,
-			    &cw1200_status_fops);
+			    &ssw101b_status_fops);
 	debugfs_create_file("counters", 0400, d->debugfs_phy, priv,
-			    &cw1200_counters_fops);
+			    &ssw101b_counters_fops);
 	debugfs_create_file("wsm_dumps", 0200, d->debugfs_phy, priv,
 			    &fops_wsm_dumps);
 
 	return 0;
 }
 
-void cw1200_debug_release(struct cw1200_common *priv)
+void ssw101b_debug_release(struct ssw101b_common *priv)
 {
-	struct cw1200_debug_priv *d = priv->debug;
+	struct ssw101b_debug_priv *d = priv->debug;
 	if (d) {
 		debugfs_remove_recursive(d->debugfs_phy);
 		priv->debug = NULL;

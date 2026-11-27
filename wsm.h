@@ -10,12 +10,12 @@
  * Author: Stewart Mathers <stewart.mathers@stericsson.com>
  */
 
-#ifndef CW1200_WSM_H_INCLUDED
-#define CW1200_WSM_H_INCLUDED
+#ifndef SSW101B_WSM_H_INCLUDED
+#define SSW101B_WSM_H_INCLUDED
 
 #include <linux/spinlock.h>
 
-struct cw1200_common;
+struct ssw101b_common;
 
 /* Bands */
 /* Radio band 2.412 -2.484 GHz. */
@@ -648,7 +648,7 @@ struct wsm_configuration {
 	/* [out] */ struct wsm_tx_power_range txPowerRange[2];
 };
 
-int wsm_configuration(struct cw1200_common *priv,
+int wsm_configuration(struct ssw101b_common *priv,
 		      struct wsm_configuration *arg);
 
 /* 3.3 */
@@ -659,18 +659,18 @@ struct wsm_reset {
 	/* [in] */ bool reset_statistics;
 };
 
-int wsm_reset(struct cw1200_common *priv, const struct wsm_reset *arg);
+int wsm_reset(struct ssw101b_common *priv, const struct wsm_reset *arg);
 
 /* 3.5 */
 #define WSM_READ_MIB_REQ_ID 0x0005
 #define WSM_READ_MIB_RESP_ID 0x0405
-int wsm_read_mib(struct cw1200_common *priv, u16 mib_id, void *buf,
+int wsm_read_mib(struct ssw101b_common *priv, u16 mib_id, void *buf,
 		 size_t buf_size);
 
 /* 3.7 */
 #define WSM_WRITE_MIB_REQ_ID 0x0006
 #define WSM_WRITE_MIB_RESP_ID 0x0406
-int wsm_write_mib(struct cw1200_common *priv, u16 mib_id, void *buf,
+int wsm_write_mib(struct ssw101b_common *priv, u16 mib_id, void *buf,
 		  size_t buf_size);
 
 /* 3.9 */
@@ -734,12 +734,12 @@ struct wsm_scan {
 	struct wsm_scan_ch *ch;
 };
 
-int wsm_scan(struct cw1200_common *priv, const struct wsm_scan *arg);
+int wsm_scan(struct ssw101b_common *priv, const struct wsm_scan *arg);
 
 /* 3.11 */
 #define WSM_STOP_SCAN_REQ_ID 0x0008
 #define WSM_STOP_SCAN_RESP_ID 0x0408
-int wsm_stop_scan(struct cw1200_common *priv);
+int wsm_stop_scan(struct ssw101b_common *priv);
 
 /* 3.13 */
 #define WSM_SCAN_COMPLETE_IND_ID 0x0806
@@ -789,11 +789,11 @@ struct wsm_tx_confirm {
 /* Note that ideology of wsm_tx struct is different against the rest of
  * WSM API. wsm_hdr is /not/ a caller-adapted struct to be used as an input
  * argument for WSM call, but a prepared bytestream to be sent to firmware.
- * It is filled partly in cw1200_tx, partly in low-level WSM code.
+ * It is filled partly in ssw101b_tx, partly in low-level WSM code.
  * Please pay attention once again: ideology is different.
  *
  * Legend:
- * - [in]: cw1200_tx must fill this field.
+ * - [in]: ssw101b_tx must fill this field.
  * - [wsm]: the field is filled by low-level WSM.
  */
 struct wsm_tx {
@@ -872,7 +872,7 @@ struct wsm_event {
 	/* [out] */ u32 data;
 };
 
-struct cw1200_wsm_event {
+struct ssw101b_wsm_event {
 	struct list_head link;
 	struct wsm_event evt;
 };
@@ -880,7 +880,7 @@ struct cw1200_wsm_event {
 /* 3.18 - 3.22 */
 /* Measurement. Skipped for now. Irrelevent. */
 
-typedef void (*wsm_event_cb) (struct cw1200_common *priv,
+typedef void (*wsm_event_cb) (struct ssw101b_common *priv,
 			      struct wsm_event *arg);
 
 /* 3.23 */
@@ -944,7 +944,7 @@ struct wsm_join_cnf {
 	u32 max_power_level;
 };
 
-int wsm_join(struct cw1200_common *priv, struct wsm_join *arg);
+int wsm_join(struct ssw101b_common *priv, struct wsm_join *arg);
 
 /* 3.24 */
 struct wsm_join_complete {
@@ -969,7 +969,7 @@ struct wsm_set_pm {
 	u8 min_auto_pspoll_period;
 };
 
-int wsm_set_pm(struct cw1200_common *priv, const struct wsm_set_pm *arg);
+int wsm_set_pm(struct ssw101b_common *priv, const struct wsm_set_pm *arg);
 
 /* 3.27 */
 struct wsm_set_pm_complete {
@@ -995,7 +995,7 @@ struct wsm_set_bss_params {
 	u32 operational_rate_set;
 };
 
-int wsm_set_bss_params(struct cw1200_common *priv,
+int wsm_set_bss_params(struct ssw101b_common *priv,
 		       const struct wsm_set_bss_params *arg);
 
 /* 3.30 */
@@ -1059,7 +1059,7 @@ struct wsm_add_key {
 	} __packed;
 } __packed;
 
-int wsm_add_key(struct cw1200_common *priv, const struct wsm_add_key *arg);
+int wsm_add_key(struct ssw101b_common *priv, const struct wsm_add_key *arg);
 
 /* 3.32 */
 #define WSM_REMOVE_KEY_REQ_ID         0x000D
@@ -1068,7 +1068,7 @@ struct wsm_remove_key {
 	u8 index; /* Key entry index : 0-10 */
 };
 
-int wsm_remove_key(struct cw1200_common *priv,
+int wsm_remove_key(struct ssw101b_common *priv,
 		   const struct wsm_remove_key *arg);
 
 /* 3.34 */
@@ -1100,7 +1100,7 @@ do {							\
 	p->maxTransmitLifetime = (max_life_time);			\
 } while (0)
 
-int wsm_set_tx_queue_params(struct cw1200_common *priv,
+int wsm_set_tx_queue_params(struct ssw101b_common *priv,
 			    const struct wsm_set_tx_queue_params *arg, u8 id);
 
 /* 3.36 */
@@ -1144,10 +1144,10 @@ struct wsm_edca_params {
 		(__edca)->uapsd_enable[__queue] = (__uapsd);		\
 	} while (0)
 
-int wsm_set_edca_params(struct cw1200_common *priv,
+int wsm_set_edca_params(struct ssw101b_common *priv,
 			const struct wsm_edca_params *arg);
 
-int wsm_set_uapsd_param(struct cw1200_common *priv,
+int wsm_set_uapsd_param(struct ssw101b_common *priv,
 			const struct wsm_edca_params *arg);
 
 /* 3.38 */
@@ -1172,7 +1172,7 @@ struct wsm_switch_channel {
 	u16 channel_number;
 };
 
-int wsm_switch_channel(struct cw1200_common *priv,
+int wsm_switch_channel(struct ssw101b_common *priv,
 		       const struct wsm_switch_channel *arg);
 
 #define WSM_START_REQ_ID 0x0017
@@ -1216,7 +1216,7 @@ struct wsm_start {
 	/* [in] */ u32 basic_rate_set;
 };
 
-int wsm_start(struct cw1200_common *priv, const struct wsm_start *arg);
+int wsm_start(struct ssw101b_common *priv, const struct wsm_start *arg);
 
 #define WSM_BEACON_TRANSMIT_REQ_ID 0x0018
 #define WSM_BEACON_TRANSMIT_RESP_ID 0x0418
@@ -1226,12 +1226,12 @@ struct wsm_beacon_transmit {
 	/* [in] */ u8 enable_beaconing;
 };
 
-int wsm_beacon_transmit(struct cw1200_common *priv,
+int wsm_beacon_transmit(struct ssw101b_common *priv,
 			const struct wsm_beacon_transmit *arg);
 
-int wsm_start_find(struct cw1200_common *priv);
+int wsm_start_find(struct ssw101b_common *priv);
 
-int wsm_stop_find(struct cw1200_common *priv);
+int wsm_stop_find(struct ssw101b_common *priv);
 
 struct wsm_suspend_resume {
 	/* See 3.52 */
@@ -1256,7 +1256,7 @@ struct wsm_update_ie {
 	/* [in] */ size_t length;
 };
 
-int wsm_update_ie(struct cw1200_common *priv,
+int wsm_update_ie(struct ssw101b_common *priv,
 		  const struct wsm_update_ie *arg);
 
 /* 3.56 */
@@ -1266,12 +1266,12 @@ struct wsm_map_link {
 	/* [in] */ u8 link_id;
 };
 
-int wsm_map_link(struct cw1200_common *priv, const struct wsm_map_link *arg);
+int wsm_map_link(struct ssw101b_common *priv, const struct wsm_map_link *arg);
 
 /* ******************************************************************** */
 /* MIB shortcats							*/
 
-static inline int wsm_set_output_power(struct cw1200_common *priv,
+static inline int wsm_set_output_power(struct ssw101b_common *priv,
 				       int power_level)
 {
 	__le32 val = __cpu_to_le32(power_level);
@@ -1279,7 +1279,7 @@ static inline int wsm_set_output_power(struct cw1200_common *priv,
 			     &val, sizeof(val));
 }
 
-static inline int wsm_set_beacon_wakeup_period(struct cw1200_common *priv,
+static inline int wsm_set_beacon_wakeup_period(struct ssw101b_common *priv,
 					       unsigned dtim_interval,
 					       unsigned listen_interval)
 {
@@ -1305,7 +1305,7 @@ struct wsm_rcpi_rssi_threshold {
 	u8 rollingAverageCount;
 };
 
-static inline int wsm_set_rcpi_rssi_threshold(struct cw1200_common *priv,
+static inline int wsm_set_rcpi_rssi_threshold(struct ssw101b_common *priv,
 					struct wsm_rcpi_rssi_threshold *arg)
 {
 	return wsm_write_mib(priv, WSM_MIB_ID_RCPI_RSSI_THRESHOLD, arg,
@@ -1337,14 +1337,14 @@ struct wsm_mib_counters_table {
 	__le32 rx_mgmt_ccmp_replays;
 } __packed;
 
-static inline int wsm_get_counters_table(struct cw1200_common *priv,
+static inline int wsm_get_counters_table(struct ssw101b_common *priv,
 					 struct wsm_mib_counters_table *arg)
 {
 	return wsm_read_mib(priv, WSM_MIB_ID_COUNTERS_TABLE,
 			    arg, sizeof(*arg));
 }
 
-static inline int wsm_get_station_id(struct cw1200_common *priv, u8 *mac)
+static inline int wsm_get_station_id(struct ssw101b_common *priv, u8 *mac)
 {
 	return wsm_read_mib(priv, WSM_MIB_ID_DOT11_STATION_ID, mac, ETH_ALEN);
 }
@@ -1356,7 +1356,7 @@ struct wsm_rx_filter {
 	bool probeResponder;
 };
 
-static inline int wsm_set_rx_filter(struct cw1200_common *priv,
+static inline int wsm_set_rx_filter(struct ssw101b_common *priv,
 				    const struct wsm_rx_filter *arg)
 {
 	__le32 val = 0;
@@ -1371,7 +1371,7 @@ static inline int wsm_set_rx_filter(struct cw1200_common *priv,
 	return wsm_write_mib(priv, WSM_MIB_ID_RX_FILTER, &val, sizeof(val));
 }
 
-int wsm_set_probe_responder(struct cw1200_common *priv, bool enable);
+int wsm_set_probe_responder(struct ssw101b_common *priv, bool enable);
 
 #define WSM_BEACON_FILTER_IE_HAS_CHANGED	BIT(0)
 #define WSM_BEACON_FILTER_IE_NO_LONGER_PRESENT	BIT(1)
@@ -1389,7 +1389,7 @@ struct wsm_mib_beacon_filter_table {
 	struct wsm_beacon_filter_table_entry entry[10];
 } __packed;
 
-static inline int wsm_set_beacon_filter_table(struct cw1200_common *priv,
+static inline int wsm_set_beacon_filter_table(struct ssw101b_common *priv,
 					      struct wsm_mib_beacon_filter_table *ft)
 {
 	size_t size = __le32_to_cpu(ft->num) *
@@ -1407,7 +1407,7 @@ struct wsm_beacon_filter_control {
 	int bcn_count;
 };
 
-static inline int wsm_beacon_filter_control(struct cw1200_common *priv,
+static inline int wsm_beacon_filter_control(struct ssw101b_common *priv,
 					struct wsm_beacon_filter_control *arg)
 {
 	struct {
@@ -1432,7 +1432,7 @@ struct wsm_operational_mode {
 	int perform_ant_diversity;
 };
 
-static inline int wsm_set_operational_mode(struct cw1200_common *priv,
+static inline int wsm_set_operational_mode(struct ssw101b_common *priv,
 					const struct wsm_operational_mode *arg)
 {
 	u8 val = arg->power_mode;
@@ -1450,7 +1450,7 @@ struct wsm_template_frame {
 	struct sk_buff *skb;
 };
 
-static inline int wsm_set_template_frame(struct cw1200_common *priv,
+static inline int wsm_set_template_frame(struct ssw101b_common *priv,
 					 struct wsm_template_frame *arg)
 {
 	int ret;
@@ -1470,7 +1470,7 @@ struct wsm_protected_mgmt_policy {
 	bool encryptionForAuthFrame;
 };
 
-static inline int wsm_set_protected_mgmt_policy(struct cw1200_common *priv,
+static inline int wsm_set_protected_mgmt_policy(struct ssw101b_common *priv,
 		struct wsm_protected_mgmt_policy *arg)
 {
 	__le32 val = 0;
@@ -1493,7 +1493,7 @@ struct wsm_mib_block_ack_policy {
 	u8 reserved2;
 } __packed;
 
-static inline int wsm_set_block_ack_policy(struct cw1200_common *priv,
+static inline int wsm_set_block_ack_policy(struct ssw101b_common *priv,
 					   u8 tx_tid_policy,
 					   u8 rx_tid_policy)
 {
@@ -1513,7 +1513,7 @@ struct wsm_mib_association_mode {
 	__le32 basic_rate_set;
 } __packed;
 
-static inline int wsm_set_association_mode(struct cw1200_common *priv,
+static inline int wsm_set_association_mode(struct ssw101b_common *priv,
 					   struct wsm_mib_association_mode *arg)
 {
 	return wsm_write_mib(priv, WSM_MIB_ID_SET_ASSOCIATION_MODE, arg,
@@ -1544,7 +1544,7 @@ struct wsm_set_tx_rate_retry_policy {
 	struct wsm_tx_rate_retry_policy tbl[8];
 } __packed;
 
-static inline int wsm_set_tx_rate_retry_policy(struct cw1200_common *priv,
+static inline int wsm_set_tx_rate_retry_policy(struct ssw101b_common *priv,
 				struct wsm_set_tx_rate_retry_policy *arg)
 {
 	size_t size = 4 + arg->num * sizeof(struct wsm_tx_rate_retry_policy);
@@ -1564,7 +1564,7 @@ struct wsm_ether_type_filter {
 	__le16 type;	/* Type of ethernet frame */
 } __packed;
 
-static inline int wsm_set_ether_type_filter(struct cw1200_common *priv,
+static inline int wsm_set_ether_type_filter(struct ssw101b_common *priv,
 				struct wsm_ether_type_filter_hdr *arg)
 {
 	size_t size = sizeof(struct wsm_ether_type_filter_hdr) +
@@ -1585,7 +1585,7 @@ struct wsm_udp_port_filter {
 	__le16 port;		/* Port number */
 } __packed;
 
-static inline int wsm_set_udp_port_filter(struct cw1200_common *priv,
+static inline int wsm_set_udp_port_filter(struct ssw101b_common *priv,
 				struct wsm_udp_port_filter_hdr *arg)
 {
 	size_t size = sizeof(struct wsm_udp_port_filter_hdr) +
@@ -1665,7 +1665,7 @@ struct wsm_keep_alive_period {
 	u8 reserved[2];
 } __packed;
 
-static inline int wsm_keep_alive_period(struct cw1200_common *priv,
+static inline int wsm_keep_alive_period(struct ssw101b_common *priv,
 					int period)
 {
 	struct wsm_keep_alive_period arg = {
@@ -1681,7 +1681,7 @@ struct wsm_set_bssid_filtering {
 	u8 reserved[3];
 } __packed;
 
-static inline int wsm_set_bssid_filtering(struct cw1200_common *priv,
+static inline int wsm_set_bssid_filtering(struct ssw101b_common *priv,
 					  bool enabled)
 {
 	struct wsm_set_bssid_filtering arg = {
@@ -1698,7 +1698,7 @@ struct wsm_mib_multicast_filter {
 	u8 macaddrs[WSM_MAX_GRP_ADDRTABLE_ENTRIES][ETH_ALEN];
 } __packed;
 
-static inline int wsm_set_multicast_filter(struct cw1200_common *priv,
+static inline int wsm_set_multicast_filter(struct ssw101b_common *priv,
 					   struct wsm_mib_multicast_filter *fp)
 {
 	return wsm_write_mib(priv, WSM_MIB_ID_DOT11_GROUP_ADDRESSES_TABLE,
@@ -1711,7 +1711,7 @@ struct wsm_mib_arp_ipv4_filter {
 	__be32 ipv4addrs[WSM_MAX_ARP_IP_ADDRTABLE_ENTRIES];
 } __packed;
 
-static inline int wsm_set_arp_ipv4_filter(struct cw1200_common *priv,
+static inline int wsm_set_arp_ipv4_filter(struct ssw101b_common *priv,
 					  struct wsm_mib_arp_ipv4_filter *fp)
 {
 	return wsm_write_mib(priv, WSM_MIB_ID_ARP_IP_ADDRESSES_TABLE,
@@ -1729,14 +1729,14 @@ struct wsm_p2p_ps_modeinfo {
 	__le32	start_time;
 } __packed;
 
-static inline int wsm_set_p2p_ps_modeinfo(struct cw1200_common *priv,
+static inline int wsm_set_p2p_ps_modeinfo(struct ssw101b_common *priv,
 					  struct wsm_p2p_ps_modeinfo *mi)
 {
 	return wsm_write_mib(priv, WSM_MIB_ID_P2P_PS_MODE_INFO,
 			     mi, sizeof(*mi));
 }
 
-static inline int wsm_get_p2p_ps_modeinfo(struct cw1200_common *priv,
+static inline int wsm_get_p2p_ps_modeinfo(struct ssw101b_common *priv,
 					  struct wsm_p2p_ps_modeinfo *mi)
 {
 	return wsm_read_mib(priv, WSM_MIB_ID_P2P_PS_MODE_INFO,
@@ -1745,7 +1745,7 @@ static inline int wsm_get_p2p_ps_modeinfo(struct cw1200_common *priv,
 
 /* UseMultiTxConfMessage */
 
-static inline int wsm_use_multi_tx_conf(struct cw1200_common *priv,
+static inline int wsm_use_multi_tx_conf(struct ssw101b_common *priv,
 					bool enabled)
 {
 	__le32 arg = enabled ? __cpu_to_le32(1) : 0;
@@ -1763,7 +1763,7 @@ struct wsm_uapsd_info {
 	__le16 auto_trigger_step;
 };
 
-static inline int wsm_set_uapsd_info(struct cw1200_common *priv,
+static inline int wsm_set_uapsd_info(struct ssw101b_common *priv,
 				     struct wsm_uapsd_info *arg)
 {
 	return wsm_write_mib(priv, WSM_MIB_ID_SET_UAPSD_INFORMATION,
@@ -1777,7 +1777,7 @@ struct wsm_override_internal_txrate {
 	u8 reserved[2];
 } __packed;
 
-static inline int wsm_set_override_internal_txrate(struct cw1200_common *priv,
+static inline int wsm_set_override_internal_txrate(struct ssw101b_common *priv,
 				     struct wsm_override_internal_txrate *arg)
 {
 	return wsm_write_mib(priv, WSM_MIB_ID_OVERRIDE_INTERNAL_TX_RATE,
@@ -1787,16 +1787,16 @@ static inline int wsm_set_override_internal_txrate(struct cw1200_common *priv,
 /* ******************************************************************** */
 /* WSM TX port control							*/
 
-void wsm_lock_tx(struct cw1200_common *priv);
-void wsm_lock_tx_async(struct cw1200_common *priv);
-bool wsm_flush_tx(struct cw1200_common *priv);
-void wsm_unlock_tx(struct cw1200_common *priv);
+void wsm_lock_tx(struct ssw101b_common *priv);
+void wsm_lock_tx_async(struct ssw101b_common *priv);
+bool wsm_flush_tx(struct ssw101b_common *priv);
+void wsm_unlock_tx(struct ssw101b_common *priv);
 
 /* ******************************************************************** */
 /* WSM / BH API								*/
 
-int wsm_handle_exception(struct cw1200_common *priv, u8 *data, size_t len);
-int wsm_handle_rx(struct cw1200_common *priv, u16 id, struct wsm_hdr *wsm,
+int wsm_handle_exception(struct ssw101b_common *priv, u8 *data, size_t len);
+int wsm_handle_rx(struct ssw101b_common *priv, u16 id, struct wsm_hdr *wsm,
 		  struct sk_buff **skb_p);
 
 /* ******************************************************************** */
@@ -1827,9 +1827,9 @@ struct wsm_cmd {
 /* ******************************************************************** */
 /* WSM TX buffer access							*/
 
-int wsm_get_tx(struct cw1200_common *priv, u8 **data,
+int wsm_get_tx(struct ssw101b_common *priv, u8 **data,
 	       size_t *tx_len, int *burst);
-void wsm_txed(struct cw1200_common *priv, u8 *data);
+void wsm_txed(struct ssw101b_common *priv, u8 *data);
 
 /* ******************************************************************** */
 /* Queue mapping: WSM <---> linux					*/
@@ -1852,4 +1852,4 @@ static inline u8 wsm_queue_id_to_wsm(u8 queue_id)
 	return queue_mapping[queue_id];
 }
 
-#endif /* CW1200_HWIO_H_INCLUDED */
+#endif /* SSW101B_HWIO_H_INCLUDED */

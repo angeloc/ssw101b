@@ -1,20 +1,20 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * Common hwbus abstraction layer interface for cw1200 wireless driver
+ * Common hwbus abstraction layer interface for ssw101b wireless driver
  *
  * Copyright (c) 2010, ST-Ericsson
  * Author: Dmitry Tarnyagin <dmitry.tarnyagin@lockless.no>
  */
 
-#ifndef CW1200_HWBUS_H
-#define CW1200_HWBUS_H
+#ifndef SSW101B_HWBUS_H
+#define SSW101B_HWBUS_H
 
 struct hwbus_priv;
 
-void cw1200_irq_handler(struct cw1200_common *priv);
+void ssw101b_irq_handler(struct ssw101b_common *priv);
 
 /* This MUST be wrapped with hwbus_ops->lock/unlock! */
-int __cw1200_irq_enable(struct cw1200_common *priv, int enable);
+int __ssw101b_irq_enable(struct ssw101b_common *priv, int enable);
 
 struct hwbus_ops {
 	int (*hwbus_memcpy_fromio)(struct hwbus_priv *self, unsigned int addr,
@@ -27,4 +27,4 @@ struct hwbus_ops {
 	int (*power_mgmt)(struct hwbus_priv *self, bool suspend);
 };
 
-#endif /* CW1200_HWBUS_H */
+#endif /* SSW101B_HWBUS_H */

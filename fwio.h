@@ -26,11 +26,11 @@
 #define SDD_FILE_11		"sdd_11.bin"
 #define SDD_FILE_10		"sdd_10.bin"
 
-int cw1200_load_firmware(struct cw1200_common *priv);
+int ssw101b_load_firmware(struct ssw101b_common *priv);
 
 /* SDD definitions */
 #define SDD_PTA_CFG_ELT_ID 0xEB
 #define SDD_REFERENCE_FREQUENCY_ELT_ID 0xc5
-u32 cw1200_dpll_from_clk(u16 clk);
+u32 ssw101b_dpll_from_clk(u16 clk);
 
 #endif

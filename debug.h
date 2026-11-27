@@ -6,10 +6,10 @@
  * Author: Dmitry Tarnyagin <dmitry.tarnyagin@lockless.no>
  */
 
-#ifndef CW1200_DEBUG_H_INCLUDED
-#define CW1200_DEBUG_H_INCLUDED
+#ifndef SSW101B_DEBUG_H_INCLUDED
+#define SSW101B_DEBUG_H_INCLUDED
 
-struct cw1200_debug_priv {
+struct ssw101b_debug_priv {
 	struct dentry *debugfs_phy;
 	int tx;
 	int tx_agg;
@@ -27,57 +27,57 @@ struct cw1200_debug_priv {
 	int ba_acc_rx;
 };
 
-int cw1200_debug_init(struct cw1200_common *priv);
-void cw1200_debug_release(struct cw1200_common *priv);
+int ssw101b_debug_init(struct ssw101b_common *priv);
+void ssw101b_debug_release(struct ssw101b_common *priv);
 
-static inline void cw1200_debug_txed(struct cw1200_common *priv)
+static inline void ssw101b_debug_txed(struct ssw101b_common *priv)
 {
 	++priv->debug->tx;
 }
 
-static inline void cw1200_debug_txed_agg(struct cw1200_common *priv)
+static inline void ssw101b_debug_txed_agg(struct ssw101b_common *priv)
 {
 	++priv->debug->tx_agg;
 }
 
-static inline void cw1200_debug_txed_multi(struct cw1200_common *priv,
+static inline void ssw101b_debug_txed_multi(struct ssw101b_common *priv,
 					   int count)
 {
 	++priv->debug->tx_multi;
 	priv->debug->tx_multi_frames += count;
 }
 
-static inline void cw1200_debug_rxed(struct cw1200_common *priv)
+static inline void ssw101b_debug_rxed(struct ssw101b_common *priv)
 {
 	++priv->debug->rx;
 }
 
-static inline void cw1200_debug_rxed_agg(struct cw1200_common *priv)
+static inline void ssw101b_debug_rxed_agg(struct ssw101b_common *priv)
 {
 	++priv->debug->rx_agg;
 }
 
-static inline void cw1200_debug_tx_cache_miss(struct cw1200_common *priv)
+static inline void ssw101b_debug_tx_cache_miss(struct ssw101b_common *priv)
 {
 	++priv->debug->tx_cache_miss;
 }
 
-static inline void cw1200_debug_tx_align(struct cw1200_common *priv)
+static inline void ssw101b_debug_tx_align(struct ssw101b_common *priv)
 {
 	++priv->debug->tx_align;
 }
 
-static inline void cw1200_debug_tx_ttl(struct cw1200_common *priv)
+static inline void ssw101b_debug_tx_ttl(struct ssw101b_common *priv)
 {
 	++priv->debug->tx_ttl;
 }
 
-static inline void cw1200_debug_tx_burst(struct cw1200_common *priv)
+static inline void ssw101b_debug_tx_burst(struct ssw101b_common *priv)
 {
 	++priv->debug->tx_burst;
 }
 
-static inline void cw1200_debug_ba(struct cw1200_common *priv,
+static inline void ssw101b_debug_ba(struct ssw101b_common *priv,
 				   int ba_cnt, int ba_acc,
 				   int ba_cnt_rx, int ba_acc_rx)
 {
@@ -87,4 +87,4 @@ static inline void cw1200_debug_ba(struct cw1200_common *priv,
 	priv->debug->ba_acc_rx = ba_acc_rx;
 }
 
-#endif /* CW1200_DEBUG_H_INCLUDED */
+#endif /* SSW101B_DEBUG_H_INCLUDED */

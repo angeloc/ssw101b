@@ -16,7 +16,7 @@
 #include <linux/kthread.h>
 #include <linux/timer.h>
 
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "bh.h"
 #include "hwio.h"
 #include "wsm.h"
@@ -24,7 +24,7 @@
 #include "debug.h"
 #include "fwio.h"
 
-static int cw1200_bh(void *arg);
+static int ssw101b_bh(void *arg);
 
 #define DOWNLOAD_BLOCK_SIZE_WR	(0x1000 - 4)
 /* an SPI message cannot be bigger than (2"12-1)*2 bytes
@@ -35,25 +35,25 @@ static int cw1200_bh(void *arg);
 #define EFFECTIVE_BUF_SIZE	(MAX_SZ_RD_WR_BUFFERS - PIGGYBACK_CTRL_REG)
 
 /* Suspend state privates */
-enum cw1200_bh_pm_state {
-	CW1200_BH_RESUMED = 0,
-	CW1200_BH_SUSPEND,
-	CW1200_BH_SUSPENDED,
-	CW1200_BH_RESUME,
+enum ssw101b_bh_pm_state {
+	SSW101B_BH_RESUMED = 0,
+	SSW101B_BH_SUSPEND,
+	SSW101B_BH_SUSPENDED,
+	SSW101B_BH_RESUME,
 };
 
-static void cw1200_bh_work(struct work_struct *work)
+static void ssw101b_bh_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-	container_of(work, struct cw1200_common, bh_work);
-	cw1200_bh(priv);
+	struct ssw101b_common *priv =
+	container_of(work, struct ssw101b_common, bh_work);
+	ssw101b_bh(priv);
 }
 
-int cw1200_register_bh(struct cw1200_common *priv)
+int ssw101b_register_bh(struct ssw101b_common *priv)
 {
 	int err = 0;
 	/* Realtime workqueue */
-	priv->bh_workqueue = alloc_workqueue("cw1200_bh",
+	priv->bh_workqueue = alloc_workqueue("ssw101b_bh",
 				WQ_MEM_RECLAIM | WQ_HIGHPRI |
 				WQ_CPU_INTENSIVE | WQ_PERCPU,
 				1);
@@ -61,14 +61,14 @@ int cw1200_register_bh(struct cw1200_common *priv)
 	if (!priv->bh_workqueue)
 		return -ENOMEM;
 
-	INIT_WORK(&priv->bh_work, cw1200_bh_work);
+	INIT_WORK(&priv->bh_work, ssw101b_bh_work);
 
 	pr_debug("[BH] register.\n");
 
 	atomic_set(&priv->bh_rx, 0);
 	atomic_set(&priv->bh_tx, 0);
 	atomic_set(&priv->bh_term, 0);
-	atomic_set(&priv->bh_suspend, CW1200_BH_RESUMED);
+	atomic_set(&priv->bh_suspend, SSW101B_BH_RESUMED);
 	priv->bh_error = 0;
 	priv->hw_bufs_used = 0;
 	priv->buf_id_tx = 0;
@@ -81,7 +81,7 @@ int cw1200_register_bh(struct cw1200_common *priv)
 	return err;
 }
 
-void cw1200_unregister_bh(struct cw1200_common *priv)
+void ssw101b_unregister_bh(struct ssw101b_common *priv)
 {
 	atomic_inc(&priv->bh_term);
 	wake_up(&priv->bh_wq);
@@ -92,13 +92,13 @@ void cw1200_unregister_bh(struct cw1200_common *priv)
 	pr_debug("[BH] unregistered.\n");
 }
 
-void cw1200_irq_handler(struct cw1200_common *priv)
+void ssw101b_irq_handler(struct ssw101b_common *priv)
 {
 	pr_debug("[BH] irq.\n");
 
 	/* Disable Interrupts! */
 	/* NOTE:  hwbus_ops->lock already held */
-	__cw1200_irq_enable(priv, 0);
+	__ssw101b_irq_enable(priv, 0);
 
 	if (/* WARN_ON */(priv->bh_error))
 		return;
@@ -106,9 +106,9 @@ void cw1200_irq_handler(struct cw1200_common *priv)
 	if (atomic_inc_return(&priv->bh_rx) == 1)
 		wake_up(&priv->bh_wq);
 }
-EXPORT_SYMBOL_GPL(cw1200_irq_handler);
+EXPORT_SYMBOL_GPL(ssw101b_irq_handler);
 
-void cw1200_bh_wakeup(struct cw1200_common *priv)
+void ssw101b_bh_wakeup(struct ssw101b_common *priv)
 {
 	pr_debug("[BH] wakeup.\n");
 	if (priv->bh_error) {
@@ -120,7 +120,7 @@ void cw1200_bh_wakeup(struct cw1200_common *priv)
 		wake_up(&priv->bh_wq);
 }
 
-int cw1200_bh_suspend(struct cw1200_common *priv)
+int ssw101b_bh_suspend(struct ssw101b_common *priv)
 {
 	pr_debug("[BH] suspend.\n");
 	if (priv->bh_error) {
@@ -128,14 +128,14 @@ int cw1200_bh_suspend(struct cw1200_common *priv)
 		return -EINVAL;
 	}
 
-	atomic_set(&priv->bh_suspend, CW1200_BH_SUSPEND);
+	atomic_set(&priv->bh_suspend, SSW101B_BH_SUSPEND);
 	wake_up(&priv->bh_wq);
 	return wait_event_timeout(priv->bh_evt_wq, priv->bh_error ||
-		(CW1200_BH_SUSPENDED == atomic_read(&priv->bh_suspend)),
+		(SSW101B_BH_SUSPENDED == atomic_read(&priv->bh_suspend)),
 		 1 * HZ) ? 0 : -ETIMEDOUT;
 }
 
-int cw1200_bh_resume(struct cw1200_common *priv)
+int ssw101b_bh_resume(struct ssw101b_common *priv)
 {
 	pr_debug("[BH] resume.\n");
 	if (priv->bh_error) {
@@ -143,19 +143,19 @@ int cw1200_bh_resume(struct cw1200_common *priv)
 		return -EINVAL;
 	}
 
-	atomic_set(&priv->bh_suspend, CW1200_BH_RESUME);
+	atomic_set(&priv->bh_suspend, SSW101B_BH_RESUME);
 	wake_up(&priv->bh_wq);
 	return wait_event_timeout(priv->bh_evt_wq, priv->bh_error ||
-		(CW1200_BH_RESUMED == atomic_read(&priv->bh_suspend)),
+		(SSW101B_BH_RESUMED == atomic_read(&priv->bh_suspend)),
 		1 * HZ) ? 0 : -ETIMEDOUT;
 }
 
-static inline void wsm_alloc_tx_buffer(struct cw1200_common *priv)
+static inline void wsm_alloc_tx_buffer(struct ssw101b_common *priv)
 {
 	++priv->hw_bufs_used;
 }
 
-int wsm_release_tx_buffer(struct cw1200_common *priv, int count)
+int wsm_release_tx_buffer(struct ssw101b_common *priv, int count)
 {
 	int ret = 0;
 	int hw_bufs_used = priv->hw_bufs_used;
@@ -170,15 +170,15 @@ int wsm_release_tx_buffer(struct cw1200_common *priv, int count)
 	return ret;
 }
 
-static int cw1200_bh_read_ctrl_reg(struct cw1200_common *priv,
+static int ssw101b_bh_read_ctrl_reg(struct ssw101b_common *priv,
 					  u16 *ctrl_reg)
 {
 	int ret;
 
-	ret = cw1200_reg_read_16(priv,
+	ret = ssw101b_reg_read_16(priv,
 			ST90TDS_CONTROL_REG_ID, ctrl_reg);
 	if (ret) {
-		ret = cw1200_reg_read_16(priv,
+		ret = ssw101b_reg_read_16(priv,
 				ST90TDS_CONTROL_REG_ID, ctrl_reg);
 		if (ret)
 			pr_err("[BH] Failed to read control register.\n");
@@ -187,7 +187,7 @@ static int cw1200_bh_read_ctrl_reg(struct cw1200_common *priv,
 	return ret;
 }
 
-static int cw1200_device_wakeup(struct cw1200_common *priv)
+static int ssw101b_device_wakeup(struct ssw101b_common *priv)
 {
 	u16 ctrl_reg;
 	int ret;
@@ -195,18 +195,18 @@ static int cw1200_device_wakeup(struct cw1200_common *priv)
 	pr_debug("[BH] Device wakeup.\n");
 
 	/* First, set the dpll register */
-	ret = cw1200_reg_write_32(priv, ST90TDS_TSET_GEN_R_W_REG_ID,
-				  cw1200_dpll_from_clk(priv->hw_refclk));
+	ret = ssw101b_reg_write_32(priv, ST90TDS_TSET_GEN_R_W_REG_ID,
+				  ssw101b_dpll_from_clk(priv->hw_refclk));
 	if (WARN_ON(ret))
 		return ret;
 
 	/* To force the device to be always-on, the host sets WLAN_UP to 1 */
-	ret = cw1200_reg_write_16(priv, ST90TDS_CONTROL_REG_ID,
+	ret = ssw101b_reg_write_16(priv, ST90TDS_CONTROL_REG_ID,
 			ST90TDS_CONT_WUP_BIT);
 	if (WARN_ON(ret))
 		return ret;
 
-	ret = cw1200_bh_read_ctrl_reg(priv, &ctrl_reg);
+	ret = ssw101b_bh_read_ctrl_reg(priv, &ctrl_reg);
 	if (WARN_ON(ret))
 		return ret;
 
@@ -222,7 +222,7 @@ static int cw1200_device_wakeup(struct cw1200_common *priv)
 }
 
 /* Must be called from BH thraed. */
-void cw1200_enable_powersave(struct cw1200_common *priv,
+void ssw101b_enable_powersave(struct ssw101b_common *priv,
 			     bool enable)
 {
 	pr_debug("[BH] Powerave is %s.\n",
@@ -230,7 +230,7 @@ void cw1200_enable_powersave(struct cw1200_common *priv,
 	priv->powersave_enabled = enable;
 }
 
-static int cw1200_bh_rx_helper(struct cw1200_common *priv,
+static int ssw101b_bh_rx_helper(struct ssw101b_common *priv,
 			       uint16_t *ctrl_reg,
 			       int *tx)
 {
@@ -280,7 +280,7 @@ static int cw1200_bh_rx_helper(struct cw1200_common *priv,
 	if (WARN_ON(!data))
 		goto err;
 
-	if (WARN_ON(cw1200_data_read(priv, data, alloc_len))) {
+	if (WARN_ON(ssw101b_data_read(priv, data, alloc_len))) {
 		pr_err("rx blew up, len %zu\n", alloc_len);
 		goto err;
 	}
@@ -326,7 +326,7 @@ static int cw1200_bh_rx_helper(struct cw1200_common *priv,
 		}
 	}
 
-	/* cw1200_wsm_rx takes care on SKB livetime */
+	/* ssw101b_wsm_rx takes care on SKB livetime */
 	if (WARN_ON(wsm_handle_rx(priv, wsm_id, wsm, &skb_rx)))
 		goto err;
 
@@ -339,7 +339,7 @@ err:
 	return -1;
 }
 
-static int cw1200_bh_tx_helper(struct cw1200_common *priv,
+static int ssw101b_bh_tx_helper(struct ssw101b_common *priv,
 			       int *pending_tx,
 			       int *tx_burst)
 {
@@ -349,7 +349,7 @@ static int cw1200_bh_tx_helper(struct cw1200_common *priv,
 	struct wsm_hdr *wsm;
 
 	if (priv->device_can_sleep) {
-		ret = cw1200_device_wakeup(priv);
+		ret = ssw101b_device_wakeup(priv);
 		if (WARN_ON(ret < 0)) { /* Error in wakeup */
 			*pending_tx = 1;
 			return 0;
@@ -386,7 +386,7 @@ static int cw1200_bh_tx_helper(struct cw1200_common *priv,
 	wsm->id &= __cpu_to_le16(0xffff ^ WSM_TX_SEQ(WSM_TX_SEQ_MAX));
 	wsm->id |= __cpu_to_le16(WSM_TX_SEQ(priv->wsm_tx_seq));
 
-	if (WARN_ON(cw1200_data_write(priv, data, tx_len))) {
+	if (WARN_ON(ssw101b_data_write(priv, data, tx_len))) {
 		pr_err("tx blew up, len %zu\n", tx_len);
 		wsm_release_tx_buffer(priv, 1);
 		return -1; /* Error */
@@ -402,16 +402,16 @@ static int cw1200_bh_tx_helper(struct cw1200_common *priv,
 	priv->wsm_tx_seq = (priv->wsm_tx_seq + 1) & WSM_TX_SEQ_MAX;
 
 	if (*tx_burst > 1) {
-		cw1200_debug_tx_burst(priv);
+		ssw101b_debug_tx_burst(priv);
 		return 1; /* Work remains */
 	}
 
 	return 0;
 }
 
-static int cw1200_bh(void *arg)
+static int ssw101b_bh(void *arg)
 {
-	struct cw1200_common *priv = arg;
+	struct ssw101b_common *priv = arg;
 	int rx, tx, term, suspend;
 	u16 ctrl_reg = 0;
 	int tx_allowed;
@@ -428,7 +428,7 @@ static int cw1200_bh(void *arg)
 		    !atomic_read(&priv->recent_scan)) {
 			status = 1 * HZ;
 			pr_debug("[BH] Device wakedown. No data.\n");
-			cw1200_reg_write_16(priv, ST90TDS_CONTROL_REG_ID, 0);
+			ssw101b_reg_write_16(priv, ST90TDS_CONTROL_REG_ID, 0);
 			priv->device_can_sleep = true;
 		} else if (priv->hw_bufs_used) {
 			/* Interrupt loss detection */
@@ -441,7 +441,7 @@ static int cw1200_bh(void *arg)
 		if ((priv->hw_type != -1) &&
 		    (atomic_read(&priv->bh_rx) == 0) &&
 		    (atomic_read(&priv->bh_tx) == 0))
-			cw1200_reg_read(priv, ST90TDS_CONFIG_REG_ID,
+			ssw101b_reg_read(priv, ST90TDS_CONFIG_REG_ID,
 					&dummy, sizeof(dummy));
 
 		pr_debug("[BH] waiting ...\n");
@@ -477,7 +477,7 @@ static int cw1200_bh(void *arg)
 
 				/* Get a timestamp of "oldest" frame */
 				for (i = 0; i < 4; ++i)
-					pending += cw1200_queue_get_xmit_timestamp(
+					pending += ssw101b_queue_get_xmit_timestamp(
 						&priv->tx_queue[i],
 						&timestamp,
 						priv->pending_frame_id);
@@ -502,7 +502,7 @@ static int cw1200_bh(void *arg)
 			} else if (!priv->device_can_sleep &&
 				   !atomic_read(&priv->recent_scan)) {
 				pr_debug("[BH] Device wakedown. Timeout.\n");
-				cw1200_reg_write_16(priv,
+				ssw101b_reg_write_16(priv,
 						    ST90TDS_CONTROL_REG_ID, 0);
 				priv->device_can_sleep = true;
 			}
@@ -511,15 +511,15 @@ static int cw1200_bh(void *arg)
 			pr_debug("[BH] Device suspend.\n");
 			if (priv->powersave_enabled) {
 				pr_debug("[BH] Device wakedown. Suspend.\n");
-				cw1200_reg_write_16(priv,
+				ssw101b_reg_write_16(priv,
 						    ST90TDS_CONTROL_REG_ID, 0);
 				priv->device_can_sleep = true;
 			}
 
-			atomic_set(&priv->bh_suspend, CW1200_BH_SUSPENDED);
+			atomic_set(&priv->bh_suspend, SSW101B_BH_SUSPENDED);
 			wake_up(&priv->bh_evt_wq);
 			status = wait_event_interruptible(priv->bh_wq,
-							  CW1200_BH_RESUME == atomic_read(&priv->bh_suspend));
+							  SSW101B_BH_RESUME == atomic_read(&priv->bh_suspend));
 			if (status < 0) {
 				wiphy_err(priv->hw->wiphy,
 					  "Failed to wait for resume: %ld.\n",
@@ -527,7 +527,7 @@ static int cw1200_bh(void *arg)
 				break;
 			}
 			pr_debug("[BH] Device resume.\n");
-			atomic_set(&priv->bh_suspend, CW1200_BH_RESUMED);
+			atomic_set(&priv->bh_suspend, SSW101B_BH_RESUMED);
 			wake_up(&priv->bh_evt_wq);
 			atomic_inc(&priv->bh_rx);
 			goto done;
@@ -537,17 +537,17 @@ static int cw1200_bh(void *arg)
 		tx += pending_tx;
 		pending_tx = 0;
 
-		if (cw1200_bh_read_ctrl_reg(priv, &ctrl_reg))
+		if (ssw101b_bh_read_ctrl_reg(priv, &ctrl_reg))
 			break;
 
 		/* Don't bother trying to rx unless we have data to read */
 		if (ctrl_reg & ST90TDS_CONT_NEXT_LEN_MASK) {
-			ret = cw1200_bh_rx_helper(priv, &ctrl_reg, &tx);
+			ret = ssw101b_bh_rx_helper(priv, &ctrl_reg, &tx);
 			if (ret < 0)
 				break;
 			/* Double up here if there's more data.. */
 			if (ctrl_reg & ST90TDS_CONT_NEXT_LEN_MASK) {
-				ret = cw1200_bh_rx_helper(priv, &ctrl_reg, &tx);
+				ret = ssw101b_bh_rx_helper(priv, &ctrl_reg, &tx);
 				if (ret < 0)
 					break;
 			}
@@ -568,14 +568,14 @@ static int cw1200_bh(void *arg)
 				pending_tx = tx;
 				goto done_rx;
 			}
-			ret = cw1200_bh_tx_helper(priv, &pending_tx, &tx_burst);
+			ret = ssw101b_bh_tx_helper(priv, &pending_tx, &tx_burst);
 			if (ret < 0)
 				break;
 			if (ret > 0) /* More to transmit */
 				tx = ret;
 
 			/* Re-read ctrl reg */
-			if (cw1200_bh_read_ctrl_reg(priv, &ctrl_reg))
+			if (ssw101b_bh_read_ctrl_reg(priv, &ctrl_reg))
 				break;
 		}
 
@@ -590,13 +590,13 @@ static int cw1200_bh(void *arg)
 	done:
 		/* Re-enable device interrupts */
 		priv->hwbus_ops->lock(priv->hwbus_priv);
-		__cw1200_irq_enable(priv, 1);
+		__ssw101b_irq_enable(priv, 1);
 		priv->hwbus_ops->unlock(priv->hwbus_priv);
 	}
 
 	/* Explicitly disable device interrupts */
 	priv->hwbus_ops->lock(priv->hwbus_priv);
-	__cw1200_irq_enable(priv, 0);
+	__ssw101b_irq_enable(priv, 0);
 	priv->hwbus_ops->unlock(priv->hwbus_priv);
 
 	if (!term) {

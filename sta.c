@@ -12,7 +12,7 @@
 #include <linux/module.h>
 #include <linux/etherdevice.h>
 
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "sta.h"
 #include "fwio.h"
 #include "bh.h"
@@ -22,26 +22,26 @@
 #define ERP_INFO_BYTE_OFFSET 2
 #endif
 
-static void cw1200_do_join(struct cw1200_common *priv);
-static void cw1200_do_unjoin(struct cw1200_common *priv);
+static void ssw101b_do_join(struct ssw101b_common *priv);
+static void ssw101b_do_unjoin(struct ssw101b_common *priv);
 
-static int cw1200_upload_beacon(struct cw1200_common *priv);
-static int cw1200_upload_pspoll(struct cw1200_common *priv);
-static int cw1200_upload_null(struct cw1200_common *priv);
-static int cw1200_upload_qosnull(struct cw1200_common *priv);
-static int cw1200_start_ap(struct cw1200_common *priv);
-static int cw1200_update_beaconing(struct cw1200_common *priv);
-static int cw1200_enable_beaconing(struct cw1200_common *priv,
+static int ssw101b_upload_beacon(struct ssw101b_common *priv);
+static int ssw101b_upload_pspoll(struct ssw101b_common *priv);
+static int ssw101b_upload_null(struct ssw101b_common *priv);
+static int ssw101b_upload_qosnull(struct ssw101b_common *priv);
+static int ssw101b_start_ap(struct ssw101b_common *priv);
+static int ssw101b_update_beaconing(struct ssw101b_common *priv);
+static int ssw101b_enable_beaconing(struct ssw101b_common *priv,
 				   bool enable);
-static void __cw1200_sta_notify(struct ieee80211_hw *dev,
+static void __ssw101b_sta_notify(struct ieee80211_hw *dev,
 				struct ieee80211_vif *vif,
 				enum sta_notify_cmd notify_cmd,
 				int link_id);
-static int __cw1200_flush(struct cw1200_common *priv, bool drop);
+static int __ssw101b_flush(struct ssw101b_common *priv, bool drop);
 
-static inline void __cw1200_free_event_queue(struct list_head *list)
+static inline void __ssw101b_free_event_queue(struct list_head *list)
 {
-	struct cw1200_wsm_event *event, *tmp;
+	struct ssw101b_wsm_event *event, *tmp;
 	list_for_each_entry_safe(event, tmp, list, link) {
 		list_del(&event->link);
 		kfree(event);
@@ -51,12 +51,12 @@ static inline void __cw1200_free_event_queue(struct list_head *list)
 /* ******************************************************************** */
 /* STA API								*/
 
-int cw1200_start(struct ieee80211_hw *dev)
+int ssw101b_start(struct ieee80211_hw *dev)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	int ret = 0;
 
-	cw1200_pm_stay_awake(&priv->pm_state, HZ);
+	ssw101b_pm_stay_awake(&priv->pm_state, HZ);
 
 	mutex_lock(&priv->conf_mutex);
 
@@ -69,7 +69,7 @@ int cw1200_start(struct ieee80211_hw *dev)
 	if (ret)
 		goto out;
 
-	ret = cw1200_set_uapsd_param(priv, &priv->edca);
+	ret = ssw101b_set_uapsd_param(priv, &priv->edca);
 	if (ret)
 		goto out;
 
@@ -81,7 +81,7 @@ int cw1200_start(struct ieee80211_hw *dev)
 
 	priv->cqm_beacon_loss_count = 10;
 
-	ret = cw1200_setup_mac(priv);
+	ret = ssw101b_setup_mac(priv);
 	if (ret)
 		goto out;
 
@@ -90,9 +90,9 @@ out:
 	return ret;
 }
 
-void cw1200_stop(struct ieee80211_hw *dev, bool suspend)
+void ssw101b_stop(struct ieee80211_hw *dev, bool suspend)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	LIST_HEAD(list);
 	int i;
 
@@ -109,7 +109,7 @@ void cw1200_stop(struct ieee80211_hw *dev, bool suspend)
 	cancel_delayed_work_sync(&priv->scan.timeout);
 	cancel_delayed_work_sync(&priv->clear_recent_scan_work);
 	cancel_delayed_work_sync(&priv->join_timeout);
-	cw1200_cqm_bssloss_sm(priv, 0, 0, 0);
+	ssw101b_cqm_bssloss_sm(priv, 0, 0, 0);
 	cancel_work_sync(&priv->unjoin_work);
 	cancel_delayed_work_sync(&priv->link_id_gc_work);
 	flush_workqueue(priv->workqueue);
@@ -121,14 +121,14 @@ void cw1200_stop(struct ieee80211_hw *dev, bool suspend)
 	spin_lock(&priv->event_queue_lock);
 	list_splice_init(&priv->event_queue, &list);
 	spin_unlock(&priv->event_queue_lock);
-	__cw1200_free_event_queue(&list);
+	__ssw101b_free_event_queue(&list);
 
 
-	priv->join_status = CW1200_JOIN_STATUS_PASSIVE;
+	priv->join_status = SSW101B_JOIN_STATUS_PASSIVE;
 	priv->join_pending = false;
 
 	for (i = 0; i < 4; i++)
-		cw1200_queue_clear(&priv->tx_queue[i]);
+		ssw101b_queue_clear(&priv->tx_queue[i]);
 	mutex_unlock(&priv->conf_mutex);
 	tx_policy_clean(priv);
 
@@ -140,12 +140,12 @@ void cw1200_stop(struct ieee80211_hw *dev, bool suspend)
 	atomic_xchg(&priv->tx_lock, 0); /* for recovery to work */
 }
 
-static int cw1200_bssloss_mitigation = 1;
-module_param(cw1200_bssloss_mitigation, int, 0644);
-MODULE_PARM_DESC(cw1200_bssloss_mitigation, "BSS Loss mitigation. 0 == disabled, 1 == enabled (default)");
+static int ssw101b_bssloss_mitigation = 1;
+module_param(ssw101b_bssloss_mitigation, int, 0644);
+MODULE_PARM_DESC(ssw101b_bssloss_mitigation, "BSS Loss mitigation. 0 == disabled, 1 == enabled (default)");
 
 
-void __cw1200_cqm_bssloss_sm(struct cw1200_common *priv,
+void __ssw101b_cqm_bssloss_sm(struct ssw101b_common *priv,
 			     int init, int good, int bad)
 {
 	int tx = 0;
@@ -186,7 +186,7 @@ void __cw1200_cqm_bssloss_sm(struct cw1200_common *priv,
 	}
 
 	/* Bypass mitigation if it's disabled */
-	if (!cw1200_bssloss_mitigation)
+	if (!ssw101b_bssloss_mitigation)
 		tx = 0;
 
 	/* Spit out a NULL packet to our AP if necessary */
@@ -198,15 +198,15 @@ void __cw1200_cqm_bssloss_sm(struct cw1200_common *priv,
 		skb = ieee80211_nullfunc_get(priv->hw, priv->vif, -1, false);
 		WARN_ON(!skb);
 		if (skb)
-			cw1200_tx(priv->hw, NULL, skb);
+			ssw101b_tx(priv->hw, NULL, skb);
 	}
 }
 
-int cw1200_add_interface(struct ieee80211_hw *dev,
+int ssw101b_add_interface(struct ieee80211_hw *dev,
 			 struct ieee80211_vif *vif)
 {
 	int ret;
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	/* __le32 auto_calibration_mode = __cpu_to_le32(1); */
 
 	vif->driver_flags |= IEEE80211_VIF_BEACON_FILTER |
@@ -234,7 +234,7 @@ int cw1200_add_interface(struct ieee80211_hw *dev,
 
 	priv->vif = vif;
 	memcpy(priv->mac_addr, vif->addr, ETH_ALEN);
-	ret = cw1200_setup_mac(priv);
+	ret = ssw101b_setup_mac(priv);
 	/* Enable auto-calibration */
 	/* Exception in subsequent channel switch; disabled.
 	 *  wsm_write_mib(priv, WSM_MIB_ID_SET_AUTO_CALIBRATION_MODE,
@@ -245,10 +245,10 @@ int cw1200_add_interface(struct ieee80211_hw *dev,
 	return ret;
 }
 
-void cw1200_remove_interface(struct ieee80211_hw *dev,
+void ssw101b_remove_interface(struct ieee80211_hw *dev,
 			     struct ieee80211_vif *vif)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	struct wsm_reset reset = {
 		.reset_statistics = true,
 	};
@@ -256,15 +256,15 @@ void cw1200_remove_interface(struct ieee80211_hw *dev,
 
 	mutex_lock(&priv->conf_mutex);
 	switch (priv->join_status) {
-	case CW1200_JOIN_STATUS_JOINING:
-	case CW1200_JOIN_STATUS_PRE_STA:
-	case CW1200_JOIN_STATUS_STA:
-	case CW1200_JOIN_STATUS_IBSS:
+	case SSW101B_JOIN_STATUS_JOINING:
+	case SSW101B_JOIN_STATUS_PRE_STA:
+	case SSW101B_JOIN_STATUS_STA:
+	case SSW101B_JOIN_STATUS_IBSS:
 		wsm_lock_tx(priv);
 		if (queue_work(priv->workqueue, &priv->unjoin_work) <= 0)
 			wsm_unlock_tx(priv);
 		break;
-	case CW1200_JOIN_STATUS_AP:
+	case SSW101B_JOIN_STATUS_AP:
 		for (i = 0; priv->link_id_map; ++i) {
 			if (priv->link_id_map & BIT(i)) {
 				reset.link_id = i;
@@ -282,8 +282,8 @@ void cw1200_remove_interface(struct ieee80211_hw *dev,
 		reset.link_id = 0;
 		wsm_reset(priv, &reset);
 		break;
-	case CW1200_JOIN_STATUS_MONITOR:
-		cw1200_update_listening(priv, false);
+	case SSW101B_JOIN_STATUS_MONITOR:
+		ssw101b_update_listening(priv, false);
 		break;
 	default:
 		break;
@@ -292,17 +292,17 @@ void cw1200_remove_interface(struct ieee80211_hw *dev,
 	priv->mode = NL80211_IFTYPE_MONITOR;
 	eth_zero_addr(priv->mac_addr);
 	memset(&priv->p2p_ps_modeinfo, 0, sizeof(priv->p2p_ps_modeinfo));
-	cw1200_free_keys(priv);
-	cw1200_setup_mac(priv);
+	ssw101b_free_keys(priv);
+	ssw101b_setup_mac(priv);
 	priv->listening = false;
-	priv->join_status = CW1200_JOIN_STATUS_PASSIVE;
-	if (!__cw1200_flush(priv, true))
+	priv->join_status = SSW101B_JOIN_STATUS_PASSIVE;
+	if (!__ssw101b_flush(priv, true))
 		wsm_unlock_tx(priv);
 
 	mutex_unlock(&priv->conf_mutex);
 }
 
-int cw1200_change_interface(struct ieee80211_hw *dev,
+int ssw101b_change_interface(struct ieee80211_hw *dev,
 			    struct ieee80211_vif *vif,
 			    enum nl80211_iftype new_type,
 			    bool p2p)
@@ -312,19 +312,19 @@ int cw1200_change_interface(struct ieee80211_hw *dev,
 		 p2p, vif->type, vif->p2p);
 
 	if (new_type != vif->type || vif->p2p != p2p) {
-		cw1200_remove_interface(dev, vif);
+		ssw101b_remove_interface(dev, vif);
 		vif->type = new_type;
 		vif->p2p = p2p;
-		ret = cw1200_add_interface(dev, vif);
+		ret = ssw101b_add_interface(dev, vif);
 	}
 
 	return ret;
 }
 
-int cw1200_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
+int ssw101b_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 {
 	int ret = 0;
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	struct ieee80211_conf *conf = &dev->conf;
 
 	pr_debug("CONFIG CHANGED:  %08x\n", changed);
@@ -349,8 +349,8 @@ int cw1200_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 		pr_debug("[STA] Freq %d (wsm ch: %d).\n",
 			 ch->center_freq, ch->hw_value);
 
-		/* __cw1200_flush() implicitly locks tx, if successful */
-		if (!__cw1200_flush(priv, false)) {
+		/* __ssw101b_flush() implicitly locks tx, if successful */
+		if (!__ssw101b_flush(priv, false)) {
 			if (!wsm_switch_channel(priv, &channel)) {
 				ret = wait_event_timeout(priv->channel_switch_done,
 							 !priv->channel_switch_in_progress,
@@ -387,9 +387,9 @@ int cw1200_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 			priv->powersave_mode.fast_psm_idle_period =
 					conf->dynamic_ps_timeout << 1;
 
-		if (priv->join_status == CW1200_JOIN_STATUS_STA &&
+		if (priv->join_status == SSW101B_JOIN_STATUS_STA &&
 		    priv->bss_params.aid)
-			cw1200_set_pm(priv, &priv->powersave_mode);
+			ssw101b_set_pm(priv, &priv->powersave_mode);
 	}
 
 	if (changed & IEEE80211_CONF_CHANGE_MONITOR) {
@@ -403,17 +403,17 @@ int cw1200_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 
 	if (changed & IEEE80211_CONF_CHANGE_IDLE) {
 		struct wsm_operational_mode mode = {
-			.power_mode = cw1200_power_mode,
+			.power_mode = ssw101b_power_mode,
 			.disable_more_flag_usage = true,
 		};
 
 		wsm_lock_tx(priv);
 		/* Disable p2p-dev mode forced by TX request */
-		if ((priv->join_status == CW1200_JOIN_STATUS_MONITOR) &&
+		if ((priv->join_status == SSW101B_JOIN_STATUS_MONITOR) &&
 		    (conf->flags & IEEE80211_CONF_IDLE) &&
 		    !priv->listening) {
-			cw1200_disable_listening(priv);
-			priv->join_status = CW1200_JOIN_STATUS_PASSIVE;
+			ssw101b_disable_listening(priv);
+			priv->join_status = SSW101B_JOIN_STATUS_PASSIVE;
 		}
 		wsm_set_operational_mode(priv, &mode);
 		wsm_unlock_tx(priv);
@@ -436,7 +436,7 @@ int cw1200_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 	return ret;
 }
 
-void cw1200_update_filtering(struct cw1200_common *priv)
+void ssw101b_update_filtering(struct ssw101b_common *priv)
 {
 	int ret;
 	bool bssid_filtering = !priv->rx_filter.bssid;
@@ -462,9 +462,9 @@ void cw1200_update_filtering(struct cw1200_common *priv)
 					WSM_BEACON_FILTER_IE_HAS_APPEARED,
 	};
 
-	if (priv->join_status == CW1200_JOIN_STATUS_PASSIVE)
+	if (priv->join_status == SSW101B_JOIN_STATUS_PASSIVE)
 		return;
-	else if (priv->join_status == CW1200_JOIN_STATUS_MONITOR)
+	else if (priv->join_status == SSW101B_JOIN_STATUS_MONITOR)
 		bssid_filtering = false;
 
 	if (priv->disable_beacon_filter) {
@@ -508,19 +508,19 @@ void cw1200_update_filtering(struct cw1200_common *priv)
 	return;
 }
 
-void cw1200_update_filtering_work(struct work_struct *work)
+void ssw101b_update_filtering_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common,
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common,
 			     update_filtering_work);
 
-	cw1200_update_filtering(priv);
+	ssw101b_update_filtering(priv);
 }
 
-void cw1200_set_beacon_wakeup_period_work(struct work_struct *work)
+void ssw101b_set_beacon_wakeup_period_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common,
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common,
 			     set_beacon_wakeup_period_work);
 
 	wsm_set_beacon_wakeup_period(priv,
@@ -529,7 +529,7 @@ void cw1200_set_beacon_wakeup_period_work(struct work_struct *work)
 				     priv->join_dtim_period, 0);
 }
 
-u64 cw1200_prepare_multicast(struct ieee80211_hw *hw,
+u64 ssw101b_prepare_multicast(struct ieee80211_hw *hw,
 			     struct netdev_hw_addr_list *mc_list)
 {
 	static u8 broadcast_ipv6[ETH_ALEN] = {
@@ -538,7 +538,7 @@ u64 cw1200_prepare_multicast(struct ieee80211_hw *hw,
 	static u8 broadcast_ipv4[ETH_ALEN] = {
 		0x01, 0x00, 0x5e, 0x00, 0x00, 0x01
 	};
-	struct cw1200_common *priv = hw->priv;
+	struct ssw101b_common *priv = hw->priv;
 	struct netdev_hw_addr *ha;
 	int count = 0;
 
@@ -568,12 +568,12 @@ u64 cw1200_prepare_multicast(struct ieee80211_hw *hw,
 	return netdev_hw_addr_list_count(mc_list);
 }
 
-void cw1200_configure_filter(struct ieee80211_hw *dev,
+void ssw101b_configure_filter(struct ieee80211_hw *dev,
 			     unsigned int changed_flags,
 			     unsigned int *total_flags,
 			     u64 multicast)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	bool listening = !!(*total_flags &
 			    (FIF_OTHER_BSS |
 			     FIF_BCN_PRBRESP_PROMISC |
@@ -597,19 +597,19 @@ void cw1200_configure_filter(struct ieee80211_hw *dev,
 	if (priv->listening != listening) {
 		priv->listening = listening;
 		wsm_lock_tx(priv);
-		cw1200_update_listening(priv, listening);
+		ssw101b_update_listening(priv, listening);
 		wsm_unlock_tx(priv);
 	}
-	cw1200_update_filtering(priv);
+	ssw101b_update_filtering(priv);
 	mutex_unlock(&priv->conf_mutex);
 	up(&priv->scan.lock);
 }
 
-int cw1200_conf_tx(struct ieee80211_hw *dev, struct ieee80211_vif *vif,
+int ssw101b_conf_tx(struct ieee80211_hw *dev, struct ieee80211_vif *vif,
 		   unsigned int link_id, u16 queue,
 		   const struct ieee80211_tx_queue_params *params)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	int ret = 0;
 	/* To prevent re-applying PM request OID again and again*/
 	bool old_uapsd_flags;
@@ -638,11 +638,11 @@ int cw1200_conf_tx(struct ieee80211_hw *dev, struct ieee80211_vif *vif,
 		}
 
 		if (priv->mode == NL80211_IFTYPE_STATION) {
-			ret = cw1200_set_uapsd_param(priv, &priv->edca);
+			ret = ssw101b_set_uapsd_param(priv, &priv->edca);
 			if (!ret && priv->setbssparams_done &&
-			    (priv->join_status == CW1200_JOIN_STATUS_STA) &&
+			    (priv->join_status == SSW101B_JOIN_STATUS_STA) &&
 			    (old_uapsd_flags != le16_to_cpu(priv->uapsd_info.uapsd_flags)))
-				ret = cw1200_set_pm(priv, &priv->powersave_mode);
+				ret = ssw101b_set_pm(priv, &priv->powersave_mode);
 		}
 	} else {
 		ret = -EINVAL;
@@ -653,16 +653,16 @@ out:
 	return ret;
 }
 
-int cw1200_get_stats(struct ieee80211_hw *dev,
+int ssw101b_get_stats(struct ieee80211_hw *dev,
 		     struct ieee80211_low_level_stats *stats)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 
 	memcpy(stats, &priv->stats, sizeof(*stats));
 	return 0;
 }
 
-int cw1200_set_pm(struct cw1200_common *priv, const struct wsm_set_pm *arg)
+int ssw101b_set_pm(struct ssw101b_common *priv, const struct wsm_set_pm *arg)
 {
 	struct wsm_set_pm pm = *arg;
 
@@ -678,12 +678,12 @@ int cw1200_set_pm(struct cw1200_common *priv, const struct wsm_set_pm *arg)
 	}
 }
 
-int cw1200_set_key(struct ieee80211_hw *dev, enum set_key_cmd cmd,
+int ssw101b_set_key(struct ieee80211_hw *dev, enum set_key_cmd cmd,
 		   struct ieee80211_vif *vif, struct ieee80211_sta *sta,
 		   struct ieee80211_key_conf *key)
 {
 	int ret = -EOPNOTSUPP;
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	struct ieee80211_key_seq seq;
 
 	mutex_lock(&priv->conf_mutex);
@@ -692,7 +692,7 @@ int cw1200_set_key(struct ieee80211_hw *dev, enum set_key_cmd cmd,
 		u8 *peer_addr = NULL;
 		int pairwise = (key->flags & IEEE80211_KEY_FLAG_PAIRWISE) ?
 			1 : 0;
-		int idx = cw1200_alloc_key(priv);
+		int idx = ssw101b_alloc_key(priv);
 		struct wsm_add_key *wsm_key = &priv->keys[idx];
 
 		if (idx < 0) {
@@ -710,7 +710,7 @@ int cw1200_set_key(struct ieee80211_hw *dev, enum set_key_cmd cmd,
 		case WLAN_CIPHER_SUITE_WEP40:
 		case WLAN_CIPHER_SUITE_WEP104:
 			if (key->keylen > 16) {
-				cw1200_free_key(priv, idx);
+				ssw101b_free_key(priv, idx);
 				ret = -EINVAL;
 				goto finally;
 			}
@@ -809,7 +809,7 @@ int cw1200_set_key(struct ieee80211_hw *dev, enum set_key_cmd cmd,
 			break;
 		default:
 			pr_warn("Unhandled key type %d\n", key->cipher);
-			cw1200_free_key(priv, idx);
+			ssw101b_free_key(priv, idx);
 			ret = -EOPNOTSUPP;
 			goto finally;
 		}
@@ -817,7 +817,7 @@ int cw1200_set_key(struct ieee80211_hw *dev, enum set_key_cmd cmd,
 		if (!ret)
 			key->hw_key_idx = idx;
 		else
-			cw1200_free_key(priv, idx);
+			ssw101b_free_key(priv, idx);
 	} else if (cmd == DISABLE_KEY) {
 		struct wsm_remove_key wsm_key = {
 			.index = key->hw_key_idx,
@@ -828,7 +828,7 @@ int cw1200_set_key(struct ieee80211_hw *dev, enum set_key_cmd cmd,
 			goto finally;
 		}
 
-		cw1200_free_key(priv, wsm_key.index);
+		ssw101b_free_key(priv, wsm_key.index);
 		ret = wsm_remove_key(priv, &wsm_key);
 	} else {
 		pr_warn("Unhandled key command %d\n", cmd);
@@ -839,12 +839,12 @@ finally:
 	return ret;
 }
 
-void cw1200_wep_key_work(struct work_struct *work)
+void ssw101b_wep_key_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, wep_key_work);
-	u8 queue_id = cw1200_queue_get_queue_id(priv->pending_frame_id);
-	struct cw1200_queue *queue = &priv->tx_queue[queue_id];
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, wep_key_work);
+	u8 queue_id = ssw101b_queue_get_queue_id(priv->pending_frame_id);
+	struct ssw101b_queue *queue = &priv->tx_queue[queue_id];
 	__le32 wep_default_key_id = __cpu_to_le32(
 		priv->wep_default_key_id);
 
@@ -853,16 +853,16 @@ void cw1200_wep_key_work(struct work_struct *work)
 	wsm_flush_tx(priv);
 	wsm_write_mib(priv, WSM_MIB_ID_DOT11_WEP_DEFAULT_KEY_ID,
 		      &wep_default_key_id, sizeof(wep_default_key_id));
-	cw1200_queue_requeue(queue, priv->pending_frame_id);
+	ssw101b_queue_requeue(queue, priv->pending_frame_id);
 	wsm_unlock_tx(priv);
 }
 
-int cw1200_set_rts_threshold(struct ieee80211_hw *hw, int radio_idx,
+int ssw101b_set_rts_threshold(struct ieee80211_hw *hw, int radio_idx,
 			     u32 value)
 {
 	int ret = 0;
 	__le32 val32;
-	struct cw1200_common *priv = hw->priv;
+	struct ssw101b_common *priv = hw->priv;
 
 	if (priv->mode == NL80211_IFTYPE_UNSPECIFIED)
 		return 0;
@@ -890,7 +890,7 @@ out:
 }
 
 /* If successful, LOCKS the TX queue! */
-static int __cw1200_flush(struct cw1200_common *priv, bool drop)
+static int __ssw101b_flush(struct ssw101b_common *priv, bool drop)
 {
 	int i, ret;
 
@@ -900,11 +900,11 @@ static int __cw1200_flush(struct cw1200_common *priv, bool drop)
 		 */
 		if (drop) {
 			for (i = 0; i < 4; ++i)
-				cw1200_queue_clear(&priv->tx_queue[i]);
+				ssw101b_queue_clear(&priv->tx_queue[i]);
 		} else {
 			ret = wait_event_timeout(
 				priv->tx_queue_stats.wait_link_id_empty,
-				cw1200_queue_stats_is_empty(
+				ssw101b_queue_stats_is_empty(
 					&priv->tx_queue_stats, -1),
 				2 * HZ);
 		}
@@ -917,7 +917,7 @@ static int __cw1200_flush(struct cw1200_common *priv, bool drop)
 		}
 
 		wsm_lock_tx(priv);
-		if (!cw1200_queue_stats_is_empty(&priv->tx_queue_stats, -1)) {
+		if (!ssw101b_queue_stats_is_empty(&priv->tx_queue_stats, -1)) {
 			/* Highly unlikely: WSM requeued frames. */
 			wsm_unlock_tx(priv);
 			continue;
@@ -927,10 +927,10 @@ static int __cw1200_flush(struct cw1200_common *priv, bool drop)
 	return ret;
 }
 
-void cw1200_flush(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+void ssw101b_flush(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		  u32 queues, bool drop)
 {
-	struct cw1200_common *priv = hw->priv;
+	struct ssw101b_common *priv = hw->priv;
 
 	switch (priv->mode) {
 	case NL80211_IFTYPE_MONITOR:
@@ -942,7 +942,7 @@ void cw1200_flush(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		break;
 	}
 
-	if (!__cw1200_flush(priv, drop))
+	if (!__ssw101b_flush(priv, drop))
 		wsm_unlock_tx(priv);
 
 	return;
@@ -951,7 +951,7 @@ void cw1200_flush(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 /* ******************************************************************** */
 /* WSM callbacks							*/
 
-void cw1200_free_event_queue(struct cw1200_common *priv)
+void ssw101b_free_event_queue(struct ssw101b_common *priv)
 {
 	LIST_HEAD(list);
 
@@ -959,14 +959,14 @@ void cw1200_free_event_queue(struct cw1200_common *priv)
 	list_splice_init(&priv->event_queue, &list);
 	spin_unlock(&priv->event_queue_lock);
 
-	__cw1200_free_event_queue(&list);
+	__ssw101b_free_event_queue(&list);
 }
 
-void cw1200_event_handler(struct work_struct *work)
+void ssw101b_event_handler(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, event_handler);
-	struct cw1200_wsm_event *event;
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, event_handler);
+	struct ssw101b_wsm_event *event;
 	LIST_HEAD(list);
 
 	spin_lock(&priv->event_queue_lock);
@@ -982,7 +982,7 @@ void cw1200_event_handler(struct work_struct *work)
 			pr_debug("[CQM] BSS lost.\n");
 			cancel_work_sync(&priv->unjoin_work);
 			if (!down_trylock(&priv->scan.lock)) {
-				cw1200_cqm_bssloss_sm(priv, 1, 0, 0);
+				ssw101b_cqm_bssloss_sm(priv, 1, 0, 0);
 				up(&priv->scan.lock);
 			} else {
 				/* Scan is in progress. Delay reporting.
@@ -996,7 +996,7 @@ void cw1200_event_handler(struct work_struct *work)
 			break;
 		case WSM_EVENT_BSS_REGAINED:
 			pr_debug("[CQM] BSS regained.\n");
-			cw1200_cqm_bssloss_sm(priv, 0, 0, 0);
+			ssw101b_cqm_bssloss_sm(priv, 0, 0, 0);
 			cancel_work_sync(&priv->unjoin_work);
 			break;
 		case WSM_EVENT_RADAR_DETECTED:
@@ -1030,13 +1030,13 @@ void cw1200_event_handler(struct work_struct *work)
 			break;
 		}
 	}
-	__cw1200_free_event_queue(&list);
+	__ssw101b_free_event_queue(&list);
 }
 
-void cw1200_bss_loss_work(struct work_struct *work)
+void ssw101b_bss_loss_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, bss_loss_work.work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, bss_loss_work.work);
 
 	pr_debug("[CQM] Reporting connection loss.\n");
 	wsm_lock_tx(priv);
@@ -1044,10 +1044,10 @@ void cw1200_bss_loss_work(struct work_struct *work)
 		wsm_unlock_tx(priv);
 }
 
-void cw1200_bss_params_work(struct work_struct *work)
+void ssw101b_bss_params_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, bss_params_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, bss_params_work);
 	mutex_lock(&priv->conf_mutex);
 
 	priv->bss_params.reset_beacon_loss = 1;
@@ -1064,7 +1064,7 @@ void cw1200_bss_params_work(struct work_struct *work)
  * to extract listen_interval and PTA related information
  * sdd is a TLV: u8 id, u8 len, u8 data[]
  */
-static int cw1200_parse_sdd_file(struct cw1200_common *priv)
+static int ssw101b_parse_sdd_file(struct ssw101b_common *priv)
 {
 	const u8 *p = priv->sdd->data;
 	int ret = 0;
@@ -1112,7 +1112,7 @@ static int cw1200_parse_sdd_file(struct cw1200_common *priv)
 	return ret;
 }
 
-int cw1200_setup_mac(struct cw1200_common *priv)
+int ssw101b_setup_mac(struct ssw101b_common *priv)
 {
 	int ret = 0;
 
@@ -1147,7 +1147,7 @@ int cw1200_setup_mac(struct cw1200_common *priv)
 			pr_err("Can't load sdd file %s.\n", priv->sdd_path);
 			return ret;
 		}
-		cw1200_parse_sdd_file(priv);
+		ssw101b_parse_sdd_file(priv);
 	}
 
 	cfg.dpdData = priv->sdd->data;
@@ -1162,38 +1162,38 @@ int cw1200_setup_mac(struct cw1200_common *priv)
 	return 0;
 }
 
-static void cw1200_join_complete(struct cw1200_common *priv)
+static void ssw101b_join_complete(struct ssw101b_common *priv)
 {
 	pr_debug("[STA] Join complete (%d)\n", priv->join_complete_status);
 
 	priv->join_pending = false;
 	if (priv->join_complete_status) {
-		priv->join_status = CW1200_JOIN_STATUS_PASSIVE;
-		cw1200_update_listening(priv, priv->listening);
-		cw1200_do_unjoin(priv);
+		priv->join_status = SSW101B_JOIN_STATUS_PASSIVE;
+		ssw101b_update_listening(priv, priv->listening);
+		ssw101b_do_unjoin(priv);
 		ieee80211_connection_loss(priv->vif);
 	} else {
 		if (priv->mode == NL80211_IFTYPE_ADHOC)
-			priv->join_status = CW1200_JOIN_STATUS_IBSS;
+			priv->join_status = SSW101B_JOIN_STATUS_IBSS;
 		else
-			priv->join_status = CW1200_JOIN_STATUS_PRE_STA;
+			priv->join_status = SSW101B_JOIN_STATUS_PRE_STA;
 	}
 	wsm_unlock_tx(priv); /* Clearing the lock held before do_join() */
 }
 
-void cw1200_join_complete_work(struct work_struct *work)
+void ssw101b_join_complete_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, join_complete_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, join_complete_work);
 	mutex_lock(&priv->conf_mutex);
-	cw1200_join_complete(priv);
+	ssw101b_join_complete(priv);
 	mutex_unlock(&priv->conf_mutex);
 }
 
-void cw1200_join_complete_cb(struct cw1200_common *priv,
+void ssw101b_join_complete_cb(struct ssw101b_common *priv,
 			     struct wsm_join_complete *arg)
 {
-	pr_debug("[STA] cw1200_join_complete_cb called, status=%d.\n",
+	pr_debug("[STA] ssw101b_join_complete_cb called, status=%d.\n",
 		 arg->status);
 
 	if (cancel_delayed_work(&priv->join_timeout)) {
@@ -1203,7 +1203,7 @@ void cw1200_join_complete_cb(struct cw1200_common *priv,
 }
 
 /* MUST be called with tx_lock held!  It will be unlocked for us. */
-static void cw1200_do_join(struct cw1200_common *priv)
+static void ssw101b_do_join(struct ssw101b_common *priv)
 {
 	const u8 *bssid;
 	struct ieee80211_bss_conf *conf = &priv->vif->bss_conf;
@@ -1215,7 +1215,7 @@ static void cw1200_do_join(struct cw1200_common *priv)
 		.preamble_type = WSM_JOIN_PREAMBLE_LONG,
 		.probe_for_join = 1,
 		.atim_window = 0,
-		.basic_rate_set = cw1200_rate_mask_to_wsm(priv,
+		.basic_rate_set = ssw101b_rate_mask_to_wsm(priv,
 							  conf->basic_rates),
 	};
 	if (delayed_work_pending(&priv->join_timeout)) {
@@ -1225,7 +1225,7 @@ static void cw1200_do_join(struct cw1200_common *priv)
 	}
 
 	if (priv->join_status)
-		cw1200_do_unjoin(priv);
+		ssw101b_do_unjoin(priv);
 
 	bssid = priv->vif->bss_conf.bssid;
 
@@ -1300,7 +1300,7 @@ static void cw1200_do_join(struct cw1200_common *priv)
 	if (priv->vif->p2p) {
 		join.flags |= WSM_JOIN_FLAGS_P2P_GO;
 		join.basic_rate_set =
-			cw1200_rate_mask_to_wsm(priv, 0xFF0);
+			ssw101b_rate_mask_to_wsm(priv, 0xFF0);
 	}
 
 	/* Enable asynchronous join calls */
@@ -1312,10 +1312,10 @@ static void cw1200_do_join(struct cw1200_common *priv)
 	wsm_flush_tx(priv);
 
 	/* Stay Awake for Join and Auth Timeouts and a bit more */
-	cw1200_pm_stay_awake(&priv->pm_state,
-			     CW1200_JOIN_TIMEOUT + CW1200_AUTH_TIMEOUT);
+	ssw101b_pm_stay_awake(&priv->pm_state,
+			     SSW101B_JOIN_TIMEOUT + SSW101B_AUTH_TIMEOUT);
 
-	cw1200_update_listening(priv, false);
+	ssw101b_update_listening(priv, false);
 
 	/* Turn on Block ACKs */
 	wsm_set_block_ack_policy(priv, priv->ba_tx_tid_mask,
@@ -1323,10 +1323,10 @@ static void cw1200_do_join(struct cw1200_common *priv)
 
 	/* Set up timeout */
 	if (join.flags & WSM_JOIN_FLAGS_FORCE_WITH_COMPLETE_IND) {
-		priv->join_status = CW1200_JOIN_STATUS_JOINING;
+		priv->join_status = SSW101B_JOIN_STATUS_JOINING;
 		queue_delayed_work(priv->workqueue,
 				   &priv->join_timeout,
-				   CW1200_JOIN_TIMEOUT);
+				   SSW101B_JOIN_TIMEOUT);
 	}
 
 	/* 802.11w protected mgmt frames */
@@ -1337,18 +1337,18 @@ static void cw1200_do_join(struct cw1200_common *priv)
 
 	/* Perform actual join */
 	if (wsm_join(priv, &join)) {
-		pr_err("[STA] cw1200_join_work: wsm_join failed!\n");
+		pr_err("[STA] ssw101b_join_work: wsm_join failed!\n");
 		cancel_delayed_work_sync(&priv->join_timeout);
-		cw1200_update_listening(priv, priv->listening);
+		ssw101b_update_listening(priv, priv->listening);
 		/* Tx lock still held, unjoin will clear it. */
 		if (queue_work(priv->workqueue, &priv->unjoin_work) <= 0)
 			wsm_unlock_tx(priv);
 	} else {
 		if (!(join.flags & WSM_JOIN_FLAGS_FORCE_WITH_COMPLETE_IND))
-			cw1200_join_complete(priv); /* Will clear tx_lock */
+			ssw101b_join_complete(priv); /* Will clear tx_lock */
 
 		/* Upload keys */
-		cw1200_upload_keys(priv);
+		ssw101b_upload_keys(priv);
 
 		/* Due to beacon filtering it is possible that the
 		 * AP's beacon is not known for the mac80211 stack.
@@ -1357,7 +1357,7 @@ static void cw1200_do_join(struct cw1200_common *priv)
 		 */
 		priv->disable_beacon_filter = true;
 	}
-	cw1200_update_filtering(priv);
+	ssw101b_update_filtering(priv);
 
 done_put:
 	mutex_unlock(&priv->conf_mutex);
@@ -1365,17 +1365,17 @@ done_put:
 		cfg80211_put_bss(priv->hw->wiphy, bss);
 }
 
-void cw1200_join_timeout(struct work_struct *work)
+void ssw101b_join_timeout(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, join_timeout.work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, join_timeout.work);
 	pr_debug("[WSM] Join timed out.\n");
 	wsm_lock_tx(priv);
 	if (queue_work(priv->workqueue, &priv->unjoin_work) <= 0)
 		wsm_unlock_tx(priv);
 }
 
-static void cw1200_do_unjoin(struct cw1200_common *priv)
+static void ssw101b_do_unjoin(struct ssw101b_common *priv)
 {
 	struct wsm_reset reset = {
 		.reset_statistics = true,
@@ -1399,12 +1399,12 @@ static void cw1200_do_unjoin(struct cw1200_common *priv)
 	if (!priv->join_status)
 		goto done;
 
-	if (priv->join_status == CW1200_JOIN_STATUS_AP)
+	if (priv->join_status == SSW101B_JOIN_STATUS_AP)
 		goto done;
 
 	cancel_work_sync(&priv->update_filtering_work);
 	cancel_work_sync(&priv->set_beacon_wakeup_period_work);
-	priv->join_status = CW1200_JOIN_STATUS_PASSIVE;
+	priv->join_status = SSW101B_JOIN_STATUS_PASSIVE;
 
 	/* Unjoin is a reset. */
 	wsm_flush_tx(priv);
@@ -1412,17 +1412,17 @@ static void cw1200_do_unjoin(struct cw1200_common *priv)
 	wsm_reset(priv, &reset);
 	wsm_set_output_power(priv, priv->output_power * 10);
 	priv->join_dtim_period = 0;
-	cw1200_setup_mac(priv);
-	cw1200_free_event_queue(priv);
+	ssw101b_setup_mac(priv);
+	ssw101b_free_event_queue(priv);
 	cancel_work_sync(&priv->event_handler);
-	cw1200_update_listening(priv, priv->listening);
-	cw1200_cqm_bssloss_sm(priv, 0, 0, 0);
+	ssw101b_update_listening(priv, priv->listening);
+	ssw101b_cqm_bssloss_sm(priv, 0, 0, 0);
 
 	/* Disable Block ACKs */
 	wsm_set_block_ack_policy(priv, 0, 0);
 
 	priv->disable_beacon_filter = false;
-	cw1200_update_filtering(priv);
+	ssw101b_update_filtering(priv);
 	memset(&priv->association_mode, 0,
 	       sizeof(priv->association_mode));
 	memset(&priv->bss_params, 0, sizeof(priv->bss_params));
@@ -1436,12 +1436,12 @@ done:
 	mutex_unlock(&priv->conf_mutex);
 }
 
-void cw1200_unjoin_work(struct work_struct *work)
+void ssw101b_unjoin_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, unjoin_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, unjoin_work);
 
-	cw1200_do_unjoin(priv);
+	ssw101b_do_unjoin(priv);
 
 	/* Tell the stack we're dead */
 	ieee80211_connection_loss(priv->vif);
@@ -1449,7 +1449,7 @@ void cw1200_unjoin_work(struct work_struct *work)
 	wsm_unlock_tx(priv);
 }
 
-int cw1200_enable_listening(struct cw1200_common *priv)
+int ssw101b_enable_listening(struct ssw101b_common *priv)
 {
 	struct wsm_start start = {
 		.mode = WSM_START_MODE_P2P_DEV,
@@ -1472,7 +1472,7 @@ int cw1200_enable_listening(struct cw1200_common *priv)
 	return wsm_start(priv, &start);
 }
 
-int cw1200_disable_listening(struct cw1200_common *priv)
+int ssw101b_disable_listening(struct ssw101b_common *priv)
 {
 	int ret;
 	struct wsm_reset reset = {
@@ -1482,24 +1482,24 @@ int cw1200_disable_listening(struct cw1200_common *priv)
 	return ret;
 }
 
-void cw1200_update_listening(struct cw1200_common *priv, bool enabled)
+void ssw101b_update_listening(struct ssw101b_common *priv, bool enabled)
 {
 	if (enabled) {
-		if (priv->join_status == CW1200_JOIN_STATUS_PASSIVE) {
-			if (!cw1200_enable_listening(priv))
-				priv->join_status = CW1200_JOIN_STATUS_MONITOR;
+		if (priv->join_status == SSW101B_JOIN_STATUS_PASSIVE) {
+			if (!ssw101b_enable_listening(priv))
+				priv->join_status = SSW101B_JOIN_STATUS_MONITOR;
 			wsm_set_probe_responder(priv, true);
 		}
 	} else {
-		if (priv->join_status == CW1200_JOIN_STATUS_MONITOR) {
-			if (!cw1200_disable_listening(priv))
-				priv->join_status = CW1200_JOIN_STATUS_PASSIVE;
+		if (priv->join_status == SSW101B_JOIN_STATUS_MONITOR) {
+			if (!ssw101b_disable_listening(priv))
+				priv->join_status = SSW101B_JOIN_STATUS_PASSIVE;
 			wsm_set_probe_responder(priv, false);
 		}
 	}
 }
 
-int cw1200_set_uapsd_param(struct cw1200_common *priv,
+int ssw101b_set_uapsd_param(struct ssw101b_common *priv,
 			   const struct wsm_edca_params *arg)
 {
 	int ret;
@@ -1538,19 +1538,19 @@ int cw1200_set_uapsd_param(struct cw1200_common *priv,
 /* ******************************************************************** */
 /* AP API								*/
 
-int cw1200_sta_add(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+int ssw101b_sta_add(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		   struct ieee80211_sta *sta)
 {
-	struct cw1200_common *priv = hw->priv;
-	struct cw1200_sta_priv *sta_priv =
-			(struct cw1200_sta_priv *)&sta->drv_priv;
-	struct cw1200_link_entry *entry;
+	struct ssw101b_common *priv = hw->priv;
+	struct ssw101b_sta_priv *sta_priv =
+			(struct ssw101b_sta_priv *)&sta->drv_priv;
+	struct ssw101b_link_entry *entry;
 	struct sk_buff *skb;
 
 	if (priv->mode != NL80211_IFTYPE_AP)
 		return 0;
 
-	sta_priv->link_id = cw1200_find_link_id(priv, sta->addr);
+	sta_priv->link_id = ssw101b_find_link_id(priv, sta->addr);
 	if (WARN_ON(!sta_priv->link_id)) {
 		wiphy_info(priv->hw->wiphy,
 			   "[AP] No more link IDs available.\n");
@@ -1562,27 +1562,27 @@ int cw1200_sta_add(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 	if ((sta->uapsd_queues & IEEE80211_WMM_IE_STA_QOSINFO_AC_MASK) ==
 					IEEE80211_WMM_IE_STA_QOSINFO_AC_MASK)
 		priv->sta_asleep_mask |= BIT(sta_priv->link_id);
-	entry->status = CW1200_LINK_HARD;
+	entry->status = SSW101B_LINK_HARD;
 	while ((skb = skb_dequeue(&entry->rx_queue)))
 		ieee80211_rx_irqsafe(priv->hw, skb);
 	spin_unlock_bh(&priv->ps_state_lock);
 	return 0;
 }
 
-int cw1200_sta_remove(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+int ssw101b_sta_remove(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		      struct ieee80211_sta *sta)
 {
-	struct cw1200_common *priv = hw->priv;
-	struct cw1200_sta_priv *sta_priv =
-			(struct cw1200_sta_priv *)&sta->drv_priv;
-	struct cw1200_link_entry *entry;
+	struct ssw101b_common *priv = hw->priv;
+	struct ssw101b_sta_priv *sta_priv =
+			(struct ssw101b_sta_priv *)&sta->drv_priv;
+	struct ssw101b_link_entry *entry;
 
 	if (priv->mode != NL80211_IFTYPE_AP || !sta_priv->link_id)
 		return 0;
 
 	entry = &priv->link_id_db[sta_priv->link_id - 1];
 	spin_lock_bh(&priv->ps_state_lock);
-	entry->status = CW1200_LINK_RESERVE;
+	entry->status = SSW101B_LINK_RESERVE;
 	entry->timestamp = jiffies;
 	wsm_lock_tx_async(priv);
 	if (queue_work(priv->workqueue, &priv->link_id_work) <= 0)
@@ -1592,12 +1592,12 @@ int cw1200_sta_remove(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 	return 0;
 }
 
-static void __cw1200_sta_notify(struct ieee80211_hw *dev,
+static void __ssw101b_sta_notify(struct ieee80211_hw *dev,
 				struct ieee80211_vif *vif,
 				enum sta_notify_cmd notify_cmd,
 				int link_id)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	u32 bit, prev;
 
 	/* Zero link id means "for all link IDs" */
@@ -1627,41 +1627,41 @@ static void __cw1200_sta_notify(struct ieee80211_hw *dev,
 			    !priv->sta_asleep_mask)
 				queue_work(priv->workqueue,
 					   &priv->multicast_stop_work);
-			cw1200_bh_wakeup(priv);
+			ssw101b_bh_wakeup(priv);
 		}
 		break;
 	}
 }
 
-void cw1200_sta_notify(struct ieee80211_hw *dev,
+void ssw101b_sta_notify(struct ieee80211_hw *dev,
 		       struct ieee80211_vif *vif,
 		       enum sta_notify_cmd notify_cmd,
 		       struct ieee80211_sta *sta)
 {
-	struct cw1200_common *priv = dev->priv;
-	struct cw1200_sta_priv *sta_priv =
-		(struct cw1200_sta_priv *)&sta->drv_priv;
+	struct ssw101b_common *priv = dev->priv;
+	struct ssw101b_sta_priv *sta_priv =
+		(struct ssw101b_sta_priv *)&sta->drv_priv;
 
 	spin_lock_bh(&priv->ps_state_lock);
-	__cw1200_sta_notify(dev, vif, notify_cmd, sta_priv->link_id);
+	__ssw101b_sta_notify(dev, vif, notify_cmd, sta_priv->link_id);
 	spin_unlock_bh(&priv->ps_state_lock);
 }
 
-static void cw1200_ps_notify(struct cw1200_common *priv,
+static void ssw101b_ps_notify(struct ssw101b_common *priv,
 		      int link_id, bool ps)
 {
-	if (link_id > CW1200_MAX_STA_IN_AP_MODE)
+	if (link_id > SSW101B_MAX_STA_IN_AP_MODE)
 		return;
 
 	pr_debug("%s for LinkId: %d. STAs asleep: %.8X\n",
 		 ps ? "Stop" : "Start",
 		 link_id, priv->sta_asleep_mask);
 
-	__cw1200_sta_notify(priv->hw, priv->vif,
+	__ssw101b_sta_notify(priv->hw, priv->vif,
 			    ps ? STA_NOTIFY_SLEEP : STA_NOTIFY_AWAKE, link_id);
 }
 
-static int cw1200_set_tim_impl(struct cw1200_common *priv, bool aid0_bit_set)
+static int ssw101b_set_tim_impl(struct ssw101b_common *priv, bool aid0_bit_set)
 {
 	struct sk_buff *skb;
 	struct wsm_update_ie update_ie = {
@@ -1675,7 +1675,7 @@ static int cw1200_set_tim_impl(struct cw1200_common *priv, bool aid0_bit_set)
 	skb = ieee80211_beacon_get_tim(priv->hw, priv->vif,
 				       &tim_offset, &tim_length, 0);
 	if (!skb) {
-		if (!__cw1200_flush(priv, true))
+		if (!__ssw101b_flush(priv, true))
 			wsm_unlock_tx(priv);
 		return -ENOENT;
 	}
@@ -1702,25 +1702,25 @@ static int cw1200_set_tim_impl(struct cw1200_common *priv, bool aid0_bit_set)
 	return 0;
 }
 
-void cw1200_set_tim_work(struct work_struct *work)
+void ssw101b_set_tim_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, set_tim_work);
-	(void)cw1200_set_tim_impl(priv, priv->aid0_bit_set);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, set_tim_work);
+	(void)ssw101b_set_tim_impl(priv, priv->aid0_bit_set);
 }
 
-int cw1200_set_tim(struct ieee80211_hw *dev, struct ieee80211_sta *sta,
+int ssw101b_set_tim(struct ieee80211_hw *dev, struct ieee80211_sta *sta,
 		   bool set)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	queue_work(priv->workqueue, &priv->set_tim_work);
 	return 0;
 }
 
-void cw1200_set_cts_work(struct work_struct *work)
+void ssw101b_set_cts_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, set_cts_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, set_cts_work);
 
 	u8 erp_ie[3] = {WLAN_EID_ERP_INFO, 0x1, 0};
 	struct wsm_update_ie update_ie = {
@@ -1749,16 +1749,16 @@ void cw1200_set_cts_work(struct work_struct *work)
 	return;
 }
 
-static int cw1200_set_btcoexinfo(struct cw1200_common *priv)
+static int ssw101b_set_btcoexinfo(struct ssw101b_common *priv)
 {
 	struct wsm_override_internal_txrate arg;
 	int ret = 0;
 
 	if (priv->mode == NL80211_IFTYPE_STATION) {
 		/* Plumb PSPOLL and NULL template */
-		cw1200_upload_pspoll(priv);
-		cw1200_upload_null(priv);
-		cw1200_upload_qosnull(priv);
+		ssw101b_upload_pspoll(priv);
+		ssw101b_upload_null(priv);
+		ssw101b_upload_qosnull(priv);
 	} else {
 		return 0;
 	}
@@ -1795,12 +1795,12 @@ static int cw1200_set_btcoexinfo(struct cw1200_common *priv)
 	return ret;
 }
 
-void cw1200_bss_info_changed(struct ieee80211_hw *dev,
+void ssw101b_bss_info_changed(struct ieee80211_hw *dev,
 			     struct ieee80211_vif *vif,
 			     struct ieee80211_bss_conf *info,
 			     u64 changed)
 {
-	struct cw1200_common *priv = dev->priv;
+	struct ssw101b_common *priv = dev->priv;
 	bool do_join = false;
 
 	mutex_lock(&priv->conf_mutex);
@@ -1844,15 +1844,15 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 	     BSS_CHANGED_IBSS)) {
 		pr_debug("BSS_CHANGED_BEACON\n");
 		priv->beacon_int = info->beacon_int;
-		cw1200_update_beaconing(priv);
-		cw1200_upload_beacon(priv);
+		ssw101b_update_beaconing(priv);
+		ssw101b_upload_beacon(priv);
 	}
 
 	if (changed & BSS_CHANGED_BEACON_ENABLED) {
 		pr_debug("BSS_CHANGED_BEACON_ENABLED (%d)\n", info->enable_beacon);
 
 		if (priv->enable_beacon != info->enable_beacon) {
-			cw1200_enable_beaconing(priv, info->enable_beacon);
+			ssw101b_enable_beaconing(priv, info->enable_beacon);
 			priv->enable_beacon = info->enable_beacon;
 		}
 	}
@@ -1861,8 +1861,8 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 		pr_debug("CHANGED_BEACON_INT\n");
 		if (vif->cfg.ibss_joined)
 			do_join = true;
-		else if (priv->join_status == CW1200_JOIN_STATUS_AP)
-			cw1200_update_beaconing(priv);
+		else if (priv->join_status == SSW101B_JOIN_STATUS_AP)
+			ssw101b_update_beaconing(priv);
 	}
 
 	/* assoc/disassoc, or maybe AID changed */
@@ -1885,12 +1885,12 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 	     BSS_CHANGED_HT)) {
 		pr_debug("BSS_CHANGED_ASSOC\n");
 		if (vif->cfg.assoc) {
-			if (priv->join_status < CW1200_JOIN_STATUS_PRE_STA) {
+			if (priv->join_status < SSW101B_JOIN_STATUS_PRE_STA) {
 				ieee80211_connection_loss(vif);
 				mutex_unlock(&priv->conf_mutex);
 				return;
-			} else if (priv->join_status == CW1200_JOIN_STATUS_PRE_STA) {
-				priv->join_status = CW1200_JOIN_STATUS_STA;
+			} else if (priv->join_status == SSW101B_JOIN_STATUS_PRE_STA) {
+				priv->join_status = SSW101B_JOIN_STATUS_STA;
 			}
 		} else {
 			do_join = true;
@@ -1911,7 +1911,7 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 			if (sta) {
 				priv->ht_info.ht_cap = sta->deflink.ht_cap;
 				priv->bss_params.operational_rate_set =
-					cw1200_rate_mask_to_wsm(priv,
+					ssw101b_rate_mask_to_wsm(priv,
 						sta->deflink.supp_rates[priv->channel->band]);
 				priv->ht_info.channel_type = cfg80211_get_chandef_type(&dev->conf.chandef);
 				priv->ht_info.operation_mode = info->ht_operation_mode;
@@ -1939,7 +1939,7 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 				      &htprot, sizeof(htprot));
 
 			priv->association_mode.greenfield =
-				cw1200_ht_greenfield(&priv->ht_info);
+				ssw101b_ht_greenfield(&priv->ht_info);
 			priv->association_mode.flags =
 				WSM_ASSOCIATION_MODE_SNOOP_ASSOC_FRAMES |
 				WSM_ASSOCIATION_MODE_USE_PREAMBLE_TYPE |
@@ -1951,12 +1951,12 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 				WSM_JOIN_PREAMBLE_SHORT :
 				WSM_JOIN_PREAMBLE_LONG;
 			priv->association_mode.basic_rate_set = __cpu_to_le32(
-				cw1200_rate_mask_to_wsm(priv,
+				ssw101b_rate_mask_to_wsm(priv,
 							info->basic_rates));
 			priv->association_mode.mpdu_start_spacing =
-				cw1200_ht_ampdu_density(&priv->ht_info);
+				ssw101b_ht_ampdu_density(&priv->ht_info);
 
-			cw1200_cqm_bssloss_sm(priv, 0, 0, 0);
+			ssw101b_cqm_bssloss_sm(priv, 0, 0, 0);
 			cancel_work_sync(&priv->unjoin_work);
 
 			priv->bss_params.beacon_lost_count = priv->cqm_beacon_loss_count;
@@ -1979,8 +1979,8 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 				wsm_keep_alive_period(priv, 30 /* sec */);
 				wsm_set_bss_params(priv, &priv->bss_params);
 				priv->setbssparams_done = true;
-				cw1200_set_beacon_wakeup_period_work(&priv->set_beacon_wakeup_period_work);
-				cw1200_set_pm(priv, &priv->powersave_mode);
+				ssw101b_set_beacon_wakeup_period_work(&priv->set_beacon_wakeup_period_work);
+				ssw101b_set_pm(priv, &priv->powersave_mode);
 			}
 			if (priv->vif->p2p) {
 				pr_debug("[STA] Setting p2p powersave configuration.\n");
@@ -1988,7 +1988,7 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 							&priv->p2p_ps_modeinfo);
 			}
 			if (priv->bt_present)
-				cw1200_set_btcoexinfo(priv);
+				ssw101b_set_btcoexinfo(priv);
 		} else {
 			memset(&priv->association_mode, 0,
 			       sizeof(priv->association_mode));
@@ -2075,14 +2075,14 @@ void cw1200_bss_info_changed(struct ieee80211_hw *dev,
 
 	if (do_join) {
 		wsm_lock_tx(priv);
-		cw1200_do_join(priv); /* Will unlock it for us */
+		ssw101b_do_join(priv); /* Will unlock it for us */
 	}
 }
 
-void cw1200_multicast_start_work(struct work_struct *work)
+void ssw101b_multicast_start_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, multicast_start_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, multicast_start_work);
 	long tmo = priv->join_dtim_period *
 			(priv->beacon_int + 20) * HZ / 1024;
 
@@ -2090,30 +2090,30 @@ void cw1200_multicast_start_work(struct work_struct *work)
 
 	if (!priv->aid0_bit_set) {
 		wsm_lock_tx(priv);
-		cw1200_set_tim_impl(priv, true);
+		ssw101b_set_tim_impl(priv, true);
 		priv->aid0_bit_set = true;
 		mod_timer(&priv->mcast_timeout, jiffies + tmo);
 		wsm_unlock_tx(priv);
 	}
 }
 
-void cw1200_multicast_stop_work(struct work_struct *work)
+void ssw101b_multicast_stop_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, multicast_stop_work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, multicast_stop_work);
 
 	if (priv->aid0_bit_set) {
 		timer_delete_sync(&priv->mcast_timeout);
 		wsm_lock_tx(priv);
 		priv->aid0_bit_set = false;
-		cw1200_set_tim_impl(priv, false);
+		ssw101b_set_tim_impl(priv, false);
 		wsm_unlock_tx(priv);
 	}
 }
 
-void cw1200_mcast_timeout(struct timer_list *t)
+void ssw101b_mcast_timeout(struct timer_list *t)
 {
-	struct cw1200_common *priv = timer_container_of(priv, t,
+	struct ssw101b_common *priv = timer_container_of(priv, t,
 							mcast_timeout);
 
 	wiphy_warn(priv->hw->wiphy,
@@ -2122,11 +2122,11 @@ void cw1200_mcast_timeout(struct timer_list *t)
 	priv->tx_multicast = priv->aid0_bit_set &&
 			priv->buffered_multicasts;
 	if (priv->tx_multicast)
-		cw1200_bh_wakeup(priv);
+		ssw101b_bh_wakeup(priv);
 	spin_unlock_bh(&priv->ps_state_lock);
 }
 
-int cw1200_ampdu_action(struct ieee80211_hw *hw,
+int ssw101b_ampdu_action(struct ieee80211_hw *hw,
 			struct ieee80211_vif *vif,
 			struct ieee80211_ampdu_params *params)
 {
@@ -2142,7 +2142,7 @@ int cw1200_ampdu_action(struct ieee80211_hw *hw,
 
 /* ******************************************************************** */
 /* WSM callback								*/
-void cw1200_suspend_resume(struct cw1200_common *priv,
+void ssw101b_suspend_resume(struct ssw101b_common *priv,
 			  struct wsm_suspend_resume *arg)
 {
 	pr_debug("[AP] %s: %s\n",
@@ -2160,14 +2160,14 @@ void cw1200_suspend_resume(struct cw1200_common *priv,
 			 * to suspend, following wakeup will consume much more
 			 * power than it could be saved.
 			 */
-			cw1200_pm_stay_awake(&priv->pm_state,
+			ssw101b_pm_stay_awake(&priv->pm_state,
 					     priv->join_dtim_period *
 					     (priv->beacon_int + 20) * HZ / 1024);
 			priv->tx_multicast = (priv->aid0_bit_set &&
 					      priv->buffered_multicasts);
 			if (priv->tx_multicast) {
 				cancel_tmo = true;
-				cw1200_bh_wakeup(priv);
+				ssw101b_bh_wakeup(priv);
 			}
 		}
 		spin_unlock_bh(&priv->ps_state_lock);
@@ -2175,10 +2175,10 @@ void cw1200_suspend_resume(struct cw1200_common *priv,
 			timer_delete_sync(&priv->mcast_timeout);
 	} else {
 		spin_lock_bh(&priv->ps_state_lock);
-		cw1200_ps_notify(priv, arg->link_id, arg->stop);
+		ssw101b_ps_notify(priv, arg->link_id, arg->stop);
 		spin_unlock_bh(&priv->ps_state_lock);
 		if (!arg->stop)
-			cw1200_bh_wakeup(priv);
+			ssw101b_bh_wakeup(priv);
 	}
 	return;
 }
@@ -2186,7 +2186,7 @@ void cw1200_suspend_resume(struct cw1200_common *priv,
 /* ******************************************************************** */
 /* AP privates								*/
 
-static int cw1200_upload_beacon(struct cw1200_common *priv)
+static int ssw101b_upload_beacon(struct ssw101b_common *priv)
 {
 	int ret = 0;
 	struct ieee80211_mgmt *mgmt;
@@ -2237,7 +2237,7 @@ done:
 	return ret;
 }
 
-static int cw1200_upload_pspoll(struct cw1200_common *priv)
+static int ssw101b_upload_pspoll(struct ssw101b_common *priv)
 {
 	int ret = 0;
 	struct wsm_template_frame frame = {
@@ -2257,7 +2257,7 @@ static int cw1200_upload_pspoll(struct cw1200_common *priv)
 	return ret;
 }
 
-static int cw1200_upload_null(struct cw1200_common *priv)
+static int ssw101b_upload_null(struct ssw101b_common *priv)
 {
 	int ret = 0;
 	struct wsm_template_frame frame = {
@@ -2276,7 +2276,7 @@ static int cw1200_upload_null(struct cw1200_common *priv)
 	return ret;
 }
 
-static int cw1200_upload_qosnull(struct cw1200_common *priv)
+static int ssw101b_upload_qosnull(struct ssw101b_common *priv)
 {
 	/* TODO:  This needs to be implemented
 
@@ -2297,7 +2297,7 @@ static int cw1200_upload_qosnull(struct cw1200_common *priv)
 	return 0;
 }
 
-static int cw1200_enable_beaconing(struct cw1200_common *priv,
+static int ssw101b_enable_beaconing(struct ssw101b_common *priv,
 				   bool enable)
 {
 	struct wsm_beacon_transmit transmit = {
@@ -2307,7 +2307,7 @@ static int cw1200_enable_beaconing(struct cw1200_common *priv,
 	return wsm_beacon_transmit(priv, &transmit);
 }
 
-static int cw1200_start_ap(struct cw1200_common *priv)
+static int ssw101b_start_ap(struct ssw101b_common *priv)
 {
 	int ret;
 	struct ieee80211_bss_conf *conf = &priv->vif->bss_conf;
@@ -2323,11 +2323,11 @@ static int cw1200_start_ap(struct cw1200_common *priv)
 				WSM_JOIN_PREAMBLE_SHORT :
 				WSM_JOIN_PREAMBLE_LONG,
 		.probe_delay = 100,
-		.basic_rate_set = cw1200_rate_mask_to_wsm(priv,
+		.basic_rate_set = ssw101b_rate_mask_to_wsm(priv,
 				conf->basic_rates),
 	};
 	struct wsm_operational_mode mode = {
-		.power_mode = cw1200_power_mode,
+		.power_mode = ssw101b_power_mode,
 		.disable_more_flag_usage = true,
 	};
 
@@ -2349,21 +2349,21 @@ static int cw1200_start_ap(struct cw1200_common *priv)
 		 start.ssid_len, start.ssid);
 	ret = wsm_start(priv, &start);
 	if (!ret)
-		ret = cw1200_upload_keys(priv);
+		ret = ssw101b_upload_keys(priv);
 	if (!ret && priv->vif->p2p) {
 		pr_debug("[AP] Setting p2p powersave configuration.\n");
 		wsm_set_p2p_ps_modeinfo(priv, &priv->p2p_ps_modeinfo);
 	}
 	if (!ret) {
 		wsm_set_block_ack_policy(priv, 0, 0);
-		priv->join_status = CW1200_JOIN_STATUS_AP;
-		cw1200_update_filtering(priv);
+		priv->join_status = SSW101B_JOIN_STATUS_AP;
+		ssw101b_update_filtering(priv);
 	}
 	wsm_set_operational_mode(priv, &mode);
 	return ret;
 }
 
-static int cw1200_update_beaconing(struct cw1200_common *priv)
+static int ssw101b_update_beaconing(struct ssw101b_common *priv)
 {
 	struct ieee80211_bss_conf *conf = &priv->vif->bss_conf;
 	struct wsm_reset reset = {
@@ -2373,14 +2373,14 @@ static int cw1200_update_beaconing(struct cw1200_common *priv)
 
 	if (priv->mode == NL80211_IFTYPE_AP) {
 		/* TODO: check if changed channel, band */
-		if (priv->join_status != CW1200_JOIN_STATUS_AP ||
+		if (priv->join_status != SSW101B_JOIN_STATUS_AP ||
 		    priv->beacon_int != conf->beacon_int) {
 			pr_debug("ap restarting\n");
 			wsm_lock_tx(priv);
-			if (priv->join_status != CW1200_JOIN_STATUS_PASSIVE)
+			if (priv->join_status != SSW101B_JOIN_STATUS_PASSIVE)
 				wsm_reset(priv, &reset);
-			priv->join_status = CW1200_JOIN_STATUS_PASSIVE;
-			cw1200_start_ap(priv);
+			priv->join_status = SSW101B_JOIN_STATUS_PASSIVE;
+			ssw101b_start_ap(priv);
 			wsm_unlock_tx(priv);
 		} else
 			pr_debug("ap started join_status: %d\n",

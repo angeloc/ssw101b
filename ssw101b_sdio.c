@@ -17,7 +17,7 @@
 #include <linux/mmc/sdio_ids.h>
 #include <net/mac80211.h>
 
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "hwbus.h"
 #include <linux/platform_data/net-cw1200.h>
 #include "hwio.h"
@@ -38,78 +38,78 @@ static struct cw1200_platform_data_sdio sagrad_109x_evk_platform_data = {
 /* Allow platform data to be overridden */
 static struct cw1200_platform_data_sdio *global_plat_data = &sagrad_109x_evk_platform_data;
 
-void __init cw1200_sdio_set_platform_data(struct cw1200_platform_data_sdio *pdata)
+void __init ssw101b_sdio_set_platform_data(struct cw1200_platform_data_sdio *pdata)
 {
 	global_plat_data = pdata;
 }
 
 struct hwbus_priv {
 	struct sdio_func	*func;
-	struct cw1200_common	*core;
+	struct ssw101b_common	*core;
 	const struct cw1200_platform_data_sdio *pdata;
 };
 
-static const struct sdio_device_id cw1200_sdio_ids[] = {
+static const struct sdio_device_id ssw101b_sdio_ids[] = {
 	{ SDIO_DEVICE(SDIO_VENDOR_ID_STE, SDIO_DEVICE_ID_STE_CW1200) },
 	{ /* end: all zeroes */			},
 };
-MODULE_DEVICE_TABLE(sdio, cw1200_sdio_ids);
+MODULE_DEVICE_TABLE(sdio, ssw101b_sdio_ids);
 
 /* hwbus_ops implemetation */
 
-static int cw1200_sdio_memcpy_fromio(struct hwbus_priv *self,
+static int ssw101b_sdio_memcpy_fromio(struct hwbus_priv *self,
 				     unsigned int addr,
 				     void *dst, int count)
 {
 	return sdio_memcpy_fromio(self->func, dst, addr, count);
 }
 
-static int cw1200_sdio_memcpy_toio(struct hwbus_priv *self,
+static int ssw101b_sdio_memcpy_toio(struct hwbus_priv *self,
 				   unsigned int addr,
 				   const void *src, int count)
 {
 	return sdio_memcpy_toio(self->func, addr, (void *)src, count);
 }
 
-static void cw1200_sdio_lock(struct hwbus_priv *self)
+static void ssw101b_sdio_lock(struct hwbus_priv *self)
 {
 	sdio_claim_host(self->func);
 }
 
-static void cw1200_sdio_unlock(struct hwbus_priv *self)
+static void ssw101b_sdio_unlock(struct hwbus_priv *self)
 {
 	sdio_release_host(self->func);
 }
 
-static void cw1200_sdio_irq_handler(struct sdio_func *func)
+static void ssw101b_sdio_irq_handler(struct sdio_func *func)
 {
 	struct hwbus_priv *self = sdio_get_drvdata(func);
 
 	/* note:  sdio_host already claimed here. */
 	if (self->core)
-		cw1200_irq_handler(self->core);
+		ssw101b_irq_handler(self->core);
 }
 
-static irqreturn_t cw1200_gpio_hardirq(int irq, void *dev_id)
+static irqreturn_t ssw101b_gpio_hardirq(int irq, void *dev_id)
 {
 	return IRQ_WAKE_THREAD;
 }
 
-static irqreturn_t cw1200_gpio_irq(int irq, void *dev_id)
+static irqreturn_t ssw101b_gpio_irq(int irq, void *dev_id)
 {
 	struct hwbus_priv *self = dev_id;
 
 	if (self->core) {
-		cw1200_sdio_lock(self);
-		cw1200_irq_handler(self->core);
-		cw1200_sdio_unlock(self);
+		ssw101b_sdio_lock(self);
+		ssw101b_irq_handler(self->core);
+		ssw101b_sdio_unlock(self);
 		return IRQ_HANDLED;
 	} else {
 		return IRQ_NONE;
 	}
 }
 
-static int cw1200_request_irq(struct hwbus_priv *self)
+static int ssw101b_request_irq(struct hwbus_priv *self)
 {
 	int ret;
 	u8 cccr;
@@ -133,10 +133,10 @@ static int cw1200_request_irq(struct hwbus_priv *self)
 		goto err;
 
 	/* Request the IRQ */
-	ret =  request_threaded_irq(self->pdata->irq, cw1200_gpio_hardirq,
-				    cw1200_gpio_irq,
+	ret =  request_threaded_irq(self->pdata->irq, ssw101b_gpio_hardirq,
+				    ssw101b_gpio_irq,
 				    IRQF_TRIGGER_HIGH | IRQF_ONESHOT,
-				    "cw1200_wlan_irq", self);
+				    "ssw101b_wlan_irq", self);
 	if (WARN_ON(ret))
 		goto err;
 
@@ -146,22 +146,22 @@ err:
 	return ret;
 }
 
-static int cw1200_sdio_irq_subscribe(struct hwbus_priv *self)
+static int ssw101b_sdio_irq_subscribe(struct hwbus_priv *self)
 {
 	int ret = 0;
 
 	pr_debug("SW IRQ subscribe\n");
 	sdio_claim_host(self->func);
 	if (self->pdata->irq)
-		ret = cw1200_request_irq(self);
+		ret = ssw101b_request_irq(self);
 	else
-		ret = sdio_claim_irq(self->func, cw1200_sdio_irq_handler);
+		ret = sdio_claim_irq(self->func, ssw101b_sdio_irq_handler);
 
 	sdio_release_host(self->func);
 	return ret;
 }
 
-static int cw1200_sdio_irq_unsubscribe(struct hwbus_priv *self)
+static int ssw101b_sdio_irq_unsubscribe(struct hwbus_priv *self)
 {
 	int ret = 0;
 
@@ -179,13 +179,13 @@ static int cw1200_sdio_irq_unsubscribe(struct hwbus_priv *self)
 }
 
 /* Like the rest of the driver, this only supports one device per system */
-static struct gpio_desc *cw1200_reset;
-static struct gpio_desc *cw1200_powerup;
+static struct gpio_desc *ssw101b_reset;
+static struct gpio_desc *ssw101b_powerup;
 
-static int cw1200_sdio_off(const struct cw1200_platform_data_sdio *pdata)
+static int ssw101b_sdio_off(const struct cw1200_platform_data_sdio *pdata)
 {
-	if (cw1200_reset) {
-		gpiod_set_value(cw1200_reset, 0);
+	if (ssw101b_reset) {
+		gpiod_set_value(ssw101b_reset, 0);
 		msleep(30); /* Min is 2 * CLK32K cycles */
 	}
 
@@ -197,23 +197,23 @@ static int cw1200_sdio_off(const struct cw1200_platform_data_sdio *pdata)
 	return 0;
 }
 
-static int cw1200_sdio_on(const struct cw1200_platform_data_sdio *pdata)
+static int ssw101b_sdio_on(const struct cw1200_platform_data_sdio *pdata)
 {
 	/* Ensure I/Os are pulled low (reset is active low) */
-	cw1200_reset = devm_gpiod_get_optional(NULL, "reset", GPIOD_OUT_HIGH);
-	if (IS_ERR(cw1200_reset)) {
+	ssw101b_reset = devm_gpiod_get_optional(NULL, "reset", GPIOD_OUT_HIGH);
+	if (IS_ERR(ssw101b_reset)) {
 		pr_err("could not get CW1200 SDIO reset GPIO\n");
-		return PTR_ERR(cw1200_reset);
+		return PTR_ERR(ssw101b_reset);
 	}
-	gpiod_set_consumer_name(cw1200_reset, "cw1200_wlan_reset");
-	cw1200_powerup = devm_gpiod_get_optional(NULL, "powerup", GPIOD_OUT_LOW);
-	if (IS_ERR(cw1200_powerup)) {
+	gpiod_set_consumer_name(ssw101b_reset, "ssw101b_wlan_reset");
+	ssw101b_powerup = devm_gpiod_get_optional(NULL, "powerup", GPIOD_OUT_LOW);
+	if (IS_ERR(ssw101b_powerup)) {
 		pr_err("could not get CW1200 SDIO powerup GPIO\n");
-		return PTR_ERR(cw1200_powerup);
+		return PTR_ERR(ssw101b_powerup);
 	}
-	gpiod_set_consumer_name(cw1200_powerup, "cw1200_wlan_powerup");
+	gpiod_set_consumer_name(ssw101b_powerup, "ssw101b_wlan_powerup");
 
-	if (cw1200_reset || cw1200_powerup)
+	if (ssw101b_reset || ssw101b_powerup)
 		msleep(10); /* Settle time? */
 
 	/* Enable 3v3 and 1v8 to hardware */
@@ -234,19 +234,19 @@ static int cw1200_sdio_on(const struct cw1200_platform_data_sdio *pdata)
 	}
 
 	/* Enable POWERUP signal */
-	if (cw1200_powerup) {
-		gpiod_set_value(cw1200_powerup, 1);
+	if (ssw101b_powerup) {
+		gpiod_set_value(ssw101b_powerup, 1);
 		msleep(250); /* or more..? */
 	}
 	/* Deassert RSTn signal, note active low */
-	if (cw1200_reset) {
-		gpiod_set_value(cw1200_reset, 0);
+	if (ssw101b_reset) {
+		gpiod_set_value(ssw101b_reset, 0);
 		msleep(50); /* Or more..? */
 	}
 	return 0;
 }
 
-static size_t cw1200_sdio_align_size(struct hwbus_priv *self, size_t size)
+static size_t ssw101b_sdio_align_size(struct hwbus_priv *self, size_t size)
 {
 	if (self->pdata->no_nptb)
 		size = round_up(size, SDIO_BLOCK_SIZE);
@@ -256,7 +256,7 @@ static size_t cw1200_sdio_align_size(struct hwbus_priv *self, size_t size)
 	return size;
 }
 
-static int cw1200_sdio_pm(struct hwbus_priv *self, bool suspend)
+static int ssw101b_sdio_pm(struct hwbus_priv *self, bool suspend)
 {
 	int ret = 0;
 
@@ -265,23 +265,23 @@ static int cw1200_sdio_pm(struct hwbus_priv *self, bool suspend)
 	return ret;
 }
 
-static const struct hwbus_ops cw1200_sdio_hwbus_ops = {
-	.hwbus_memcpy_fromio	= cw1200_sdio_memcpy_fromio,
-	.hwbus_memcpy_toio	= cw1200_sdio_memcpy_toio,
-	.lock			= cw1200_sdio_lock,
-	.unlock			= cw1200_sdio_unlock,
-	.align_size		= cw1200_sdio_align_size,
-	.power_mgmt		= cw1200_sdio_pm,
+static const struct hwbus_ops ssw101b_sdio_hwbus_ops = {
+	.hwbus_memcpy_fromio	= ssw101b_sdio_memcpy_fromio,
+	.hwbus_memcpy_toio	= ssw101b_sdio_memcpy_toio,
+	.lock			= ssw101b_sdio_lock,
+	.unlock			= ssw101b_sdio_unlock,
+	.align_size		= ssw101b_sdio_align_size,
+	.power_mgmt		= ssw101b_sdio_pm,
 };
 
 /* Probe Function to be called by SDIO stack when device is discovered */
-static int cw1200_sdio_probe(struct sdio_func *func,
+static int ssw101b_sdio_probe(struct sdio_func *func,
 			     const struct sdio_device_id *id)
 {
 	struct hwbus_priv *self;
 	int status;
 
-	pr_info("cw1200_wlan_sdio: Probe called\n");
+	pr_info("ssw101b_wlan_sdio: Probe called\n");
 
 	/* We are only able to handle the wlan function */
 	if (func->num != 0x01)
@@ -302,16 +302,16 @@ static int cw1200_sdio_probe(struct sdio_func *func,
 	sdio_enable_func(func);
 	sdio_release_host(func);
 
-	status = cw1200_sdio_irq_subscribe(self);
+	status = ssw101b_sdio_irq_subscribe(self);
 
-	status = cw1200_core_probe(&cw1200_sdio_hwbus_ops,
+	status = ssw101b_core_probe(&ssw101b_sdio_hwbus_ops,
 				   self, &func->dev, &self->core,
 				   self->pdata->ref_clk,
 				   self->pdata->macaddr,
 				   self->pdata->sdd_file,
 				   self->pdata->have_5ghz);
 	if (status) {
-		cw1200_sdio_irq_unsubscribe(self);
+		ssw101b_sdio_irq_unsubscribe(self);
 		sdio_claim_host(func);
 		sdio_disable_func(func);
 		sdio_release_host(func);
@@ -325,14 +325,14 @@ static int cw1200_sdio_probe(struct sdio_func *func,
 /* Disconnect Function to be called by SDIO stack when
  * device is disconnected
  */
-static void cw1200_sdio_disconnect(struct sdio_func *func)
+static void ssw101b_sdio_disconnect(struct sdio_func *func)
 {
 	struct hwbus_priv *self = sdio_get_drvdata(func);
 
 	if (self) {
-		cw1200_sdio_irq_unsubscribe(self);
+		ssw101b_sdio_irq_unsubscribe(self);
 		if (self->core) {
-			cw1200_core_release(self->core);
+			ssw101b_core_release(self->core);
 			self->core = NULL;
 		}
 		sdio_claim_host(func);
@@ -344,13 +344,13 @@ static void cw1200_sdio_disconnect(struct sdio_func *func)
 }
 
 #ifdef CONFIG_PM
-static int cw1200_sdio_suspend(struct device *dev)
+static int ssw101b_sdio_suspend(struct device *dev)
 {
 	int ret;
 	struct sdio_func *func = dev_to_sdio_func(dev);
 	struct hwbus_priv *self = sdio_get_drvdata(func);
 
-	if (!cw1200_can_suspend(self->core))
+	if (!ssw101b_can_suspend(self->core))
 		return -EAGAIN;
 
 	/* Notify SDIO that CW1200 will remain powered during suspend */
@@ -361,31 +361,31 @@ static int cw1200_sdio_suspend(struct device *dev)
 	return ret;
 }
 
-static int cw1200_sdio_resume(struct device *dev)
+static int ssw101b_sdio_resume(struct device *dev)
 {
 	return 0;
 }
 
-static const struct dev_pm_ops cw1200_pm_ops = {
-	.suspend = cw1200_sdio_suspend,
-	.resume = cw1200_sdio_resume,
+static const struct dev_pm_ops ssw101b_pm_ops = {
+	.suspend = ssw101b_sdio_suspend,
+	.resume = ssw101b_sdio_resume,
 };
 #endif
 
 static struct sdio_driver sdio_driver = {
-	.name		= "cw1200_wlan_sdio",
-	.id_table	= cw1200_sdio_ids,
-	.probe		= cw1200_sdio_probe,
-	.remove		= cw1200_sdio_disconnect,
+	.name		= "ssw101b_wlan_sdio",
+	.id_table	= ssw101b_sdio_ids,
+	.probe		= ssw101b_sdio_probe,
+	.remove		= ssw101b_sdio_disconnect,
 #ifdef CONFIG_PM
 	.drv = {
-		.pm = &cw1200_pm_ops,
+		.pm = &ssw101b_pm_ops,
 	}
 #endif
 };
 
 /* Init Module function -> Called by insmod */
-static int __init cw1200_sdio_init(void)
+static int __init ssw101b_sdio_init(void)
 {
 	const struct cw1200_platform_data_sdio *pdata;
 	int ret;
@@ -393,7 +393,7 @@ static int __init cw1200_sdio_init(void)
 	/* FIXME -- this won't support multiple devices */
 	pdata = global_plat_data;
 
-	if (cw1200_sdio_on(pdata)) {
+	if (ssw101b_sdio_on(pdata)) {
 		ret = -1;
 		goto err;
 	}
@@ -405,21 +405,21 @@ static int __init cw1200_sdio_init(void)
 	return 0;
 
 err:
-	cw1200_sdio_off(pdata);
+	ssw101b_sdio_off(pdata);
 	return ret;
 }
 
 /* Called at Driver Unloading */
-static void __exit cw1200_sdio_exit(void)
+static void __exit ssw101b_sdio_exit(void)
 {
 	const struct cw1200_platform_data_sdio *pdata;
 
 	/* FIXME -- this won't support multiple devices */
 	pdata = global_plat_data;
 	sdio_unregister_driver(&sdio_driver);
-	cw1200_sdio_off(pdata);
+	ssw101b_sdio_off(pdata);
 }
 
 
-module_init(cw1200_sdio_init);
-module_exit(cw1200_sdio_exit);
+module_init(ssw101b_sdio_init);
+module_exit(ssw101b_sdio_exit);

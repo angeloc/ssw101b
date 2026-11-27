@@ -10,23 +10,23 @@
 #include <linux/sched.h>
 #include <linux/jiffies.h>
 #include "queue.h"
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "debug.h"
 
-/* private */ struct cw1200_queue_item
+/* private */ struct ssw101b_queue_item
 {
 	struct list_head	head;
 	struct sk_buff		*skb;
 	u32			packet_id;
 	unsigned long		queue_timestamp;
 	unsigned long		xmit_timestamp;
-	struct cw1200_txpriv	txpriv;
+	struct ssw101b_txpriv	txpriv;
 	u8			generation;
 };
 
-static inline void __cw1200_queue_lock(struct cw1200_queue *queue)
+static inline void __ssw101b_queue_lock(struct ssw101b_queue *queue)
 {
-	struct cw1200_queue_stats *stats = queue->stats;
+	struct ssw101b_queue_stats *stats = queue->stats;
 	if (queue->tx_locked_cnt++ == 0) {
 		pr_debug("[TX] Queue %d is locked.\n",
 			 queue->queue_id);
@@ -34,9 +34,9 @@ static inline void __cw1200_queue_lock(struct cw1200_queue *queue)
 	}
 }
 
-static inline void __cw1200_queue_unlock(struct cw1200_queue *queue)
+static inline void __ssw101b_queue_unlock(struct ssw101b_queue *queue)
 {
-	struct cw1200_queue_stats *stats = queue->stats;
+	struct ssw101b_queue_stats *stats = queue->stats;
 	BUG_ON(!queue->tx_locked_cnt);
 	if (--queue->tx_locked_cnt == 0) {
 		pr_debug("[TX] Queue %d is unlocked.\n",
@@ -45,7 +45,7 @@ static inline void __cw1200_queue_unlock(struct cw1200_queue *queue)
 	}
 }
 
-static inline void cw1200_queue_parse_id(u32 packet_id, u8 *queue_generation,
+static inline void ssw101b_queue_parse_id(u32 packet_id, u8 *queue_generation,
 					 u8 *queue_id, u8 *item_generation,
 					 u8 *item_id)
 {
@@ -55,7 +55,7 @@ static inline void cw1200_queue_parse_id(u32 packet_id, u8 *queue_generation,
 	*queue_generation	= (packet_id >> 24) & 0xFF;
 }
 
-static inline u32 cw1200_queue_mk_packet_id(u8 queue_generation, u8 queue_id,
+static inline u32 ssw101b_queue_mk_packet_id(u8 queue_generation, u8 queue_id,
 					    u8 item_generation, u8 item_id)
 {
 	return ((u32)item_id << 0) |
@@ -64,10 +64,10 @@ static inline u32 cw1200_queue_mk_packet_id(u8 queue_generation, u8 queue_id,
 		((u32)queue_generation << 24);
 }
 
-static void cw1200_queue_post_gc(struct cw1200_queue_stats *stats,
+static void ssw101b_queue_post_gc(struct ssw101b_queue_stats *stats,
 				 struct list_head *gc_list)
 {
-	struct cw1200_queue_item *item, *tmp;
+	struct ssw101b_queue_item *item, *tmp;
 
 	list_for_each_entry_safe(item, tmp, gc_list, head) {
 		list_del(&item->head);
@@ -76,22 +76,22 @@ static void cw1200_queue_post_gc(struct cw1200_queue_stats *stats,
 	}
 }
 
-static void cw1200_queue_register_post_gc(struct list_head *gc_list,
-					  struct cw1200_queue_item *item)
+static void ssw101b_queue_register_post_gc(struct list_head *gc_list,
+					  struct ssw101b_queue_item *item)
 {
-	struct cw1200_queue_item *gc_item;
-	gc_item = kmemdup(item, sizeof(struct cw1200_queue_item),
+	struct ssw101b_queue_item *gc_item;
+	gc_item = kmemdup(item, sizeof(struct ssw101b_queue_item),
 			GFP_ATOMIC);
 	BUG_ON(!gc_item);
 	list_add_tail(&gc_item->head, gc_list);
 }
 
-static void __cw1200_queue_gc(struct cw1200_queue *queue,
+static void __ssw101b_queue_gc(struct ssw101b_queue *queue,
 			      struct list_head *head,
 			      bool unlock)
 {
-	struct cw1200_queue_stats *stats = queue->stats;
-	struct cw1200_queue_item *item = NULL, *iter, *tmp;
+	struct ssw101b_queue_stats *stats = queue->stats;
+	struct ssw101b_queue_item *item = NULL, *iter, *tmp;
 	bool wakeup_stats = false;
 
 	list_for_each_entry_safe(iter, tmp, &queue->queue, head) {
@@ -106,8 +106,8 @@ static void __cw1200_queue_gc(struct cw1200_queue *queue,
 		if (!--stats->link_map_cache[iter->txpriv.link_id])
 			wakeup_stats = true;
 		spin_unlock_bh(&stats->lock);
-		cw1200_debug_tx_ttl(stats->priv);
-		cw1200_queue_register_post_gc(head, iter);
+		ssw101b_debug_tx_ttl(stats->priv);
+		ssw101b_queue_register_post_gc(head, iter);
 		iter->skb = NULL;
 		list_move_tail(&iter->head, &queue->free_pool);
 	}
@@ -119,32 +119,32 @@ static void __cw1200_queue_gc(struct cw1200_queue *queue,
 		if (queue->num_queued <= (queue->capacity >> 1)) {
 			queue->overfull = false;
 			if (unlock)
-				__cw1200_queue_unlock(queue);
+				__ssw101b_queue_unlock(queue);
 		} else if (item) {
 			unsigned long tmo = item->queue_timestamp + queue->ttl;
 			mod_timer(&queue->gc, tmo);
-			cw1200_pm_stay_awake(&stats->priv->pm_state,
+			ssw101b_pm_stay_awake(&stats->priv->pm_state,
 					     tmo - jiffies);
 		}
 	}
 }
 
-static void cw1200_queue_gc(struct timer_list *t)
+static void ssw101b_queue_gc(struct timer_list *t)
 {
 	LIST_HEAD(list);
-	struct cw1200_queue *queue =
+	struct ssw101b_queue *queue =
 		timer_container_of(queue, t, gc);
 
 	spin_lock_bh(&queue->lock);
-	__cw1200_queue_gc(queue, &list, true);
+	__ssw101b_queue_gc(queue, &list, true);
 	spin_unlock_bh(&queue->lock);
-	cw1200_queue_post_gc(queue->stats, &list);
+	ssw101b_queue_post_gc(queue->stats, &list);
 }
 
-int cw1200_queue_stats_init(struct cw1200_queue_stats *stats,
+int ssw101b_queue_stats_init(struct ssw101b_queue_stats *stats,
 			    size_t map_capacity,
-			    cw1200_queue_skb_dtor_t skb_dtor,
-			    struct cw1200_common *priv)
+			    ssw101b_queue_skb_dtor_t skb_dtor,
+			    struct ssw101b_common *priv)
 {
 	memset(stats, 0, sizeof(*stats));
 	stats->map_capacity = map_capacity;
@@ -160,8 +160,8 @@ int cw1200_queue_stats_init(struct cw1200_queue_stats *stats,
 	return 0;
 }
 
-int cw1200_queue_init(struct cw1200_queue *queue,
-		      struct cw1200_queue_stats *stats,
+int ssw101b_queue_init(struct ssw101b_queue *queue,
+		      struct ssw101b_queue_stats *stats,
 		      u8 queue_id,
 		      size_t capacity,
 		      unsigned long ttl)
@@ -177,9 +177,9 @@ int cw1200_queue_init(struct cw1200_queue *queue,
 	INIT_LIST_HEAD(&queue->pending);
 	INIT_LIST_HEAD(&queue->free_pool);
 	spin_lock_init(&queue->lock);
-	timer_setup(&queue->gc, cw1200_queue_gc, 0);
+	timer_setup(&queue->gc, ssw101b_queue_gc, 0);
 
-	queue->pool = kzalloc_objs(struct cw1200_queue_item, capacity);
+	queue->pool = kzalloc_objs(struct ssw101b_queue_item, capacity);
 	if (!queue->pool)
 		return -ENOMEM;
 
@@ -196,19 +196,19 @@ int cw1200_queue_init(struct cw1200_queue *queue,
 	return 0;
 }
 
-int cw1200_queue_clear(struct cw1200_queue *queue)
+int ssw101b_queue_clear(struct ssw101b_queue *queue)
 {
 	int i;
 	LIST_HEAD(gc_list);
-	struct cw1200_queue_stats *stats = queue->stats;
-	struct cw1200_queue_item *item, *tmp;
+	struct ssw101b_queue_stats *stats = queue->stats;
+	struct ssw101b_queue_item *item, *tmp;
 
 	spin_lock_bh(&queue->lock);
 	queue->generation++;
 	list_splice_tail_init(&queue->queue, &queue->pending);
 	list_for_each_entry_safe(item, tmp, &queue->pending, head) {
 		WARN_ON(!item->skb);
-		cw1200_queue_register_post_gc(&gc_list, item);
+		ssw101b_queue_register_post_gc(&gc_list, item);
 		item->skb = NULL;
 		list_move_tail(&item->head, &queue->free_pool);
 	}
@@ -224,23 +224,23 @@ int cw1200_queue_clear(struct cw1200_queue *queue)
 	spin_unlock_bh(&stats->lock);
 	if (queue->overfull) {
 		queue->overfull = false;
-		__cw1200_queue_unlock(queue);
+		__ssw101b_queue_unlock(queue);
 	}
 	spin_unlock_bh(&queue->lock);
 	wake_up(&stats->wait_link_id_empty);
-	cw1200_queue_post_gc(stats, &gc_list);
+	ssw101b_queue_post_gc(stats, &gc_list);
 	return 0;
 }
 
-void cw1200_queue_stats_deinit(struct cw1200_queue_stats *stats)
+void ssw101b_queue_stats_deinit(struct ssw101b_queue_stats *stats)
 {
 	kfree(stats->link_map_cache);
 	stats->link_map_cache = NULL;
 }
 
-void cw1200_queue_deinit(struct cw1200_queue *queue)
+void ssw101b_queue_deinit(struct ssw101b_queue *queue)
 {
-	cw1200_queue_clear(queue);
+	ssw101b_queue_clear(queue);
 	timer_delete_sync(&queue->gc);
 	INIT_LIST_HEAD(&queue->free_pool);
 	kfree(queue->pool);
@@ -250,7 +250,7 @@ void cw1200_queue_deinit(struct cw1200_queue *queue)
 	queue->capacity = 0;
 }
 
-size_t cw1200_queue_get_num_queued(struct cw1200_queue *queue,
+size_t ssw101b_queue_get_num_queued(struct ssw101b_queue *queue,
 				   u32 link_id_map)
 {
 	size_t ret;
@@ -274,27 +274,27 @@ size_t cw1200_queue_get_num_queued(struct cw1200_queue *queue,
 	return ret;
 }
 
-int cw1200_queue_put(struct cw1200_queue *queue,
+int ssw101b_queue_put(struct ssw101b_queue *queue,
 		     struct sk_buff *skb,
-		     struct cw1200_txpriv *txpriv)
+		     struct ssw101b_txpriv *txpriv)
 {
 	int ret = 0;
-	struct cw1200_queue_stats *stats = queue->stats;
+	struct ssw101b_queue_stats *stats = queue->stats;
 
 	if (txpriv->link_id >= queue->stats->map_capacity)
 		return -EINVAL;
 
 	spin_lock_bh(&queue->lock);
 	if (!WARN_ON(list_empty(&queue->free_pool))) {
-		struct cw1200_queue_item *item = list_first_entry(
-			&queue->free_pool, struct cw1200_queue_item, head);
+		struct ssw101b_queue_item *item = list_first_entry(
+			&queue->free_pool, struct ssw101b_queue_item, head);
 		BUG_ON(item->skb);
 
 		list_move_tail(&item->head, &queue->queue);
 		item->skb = skb;
 		item->txpriv = *txpriv;
 		item->generation = 0;
-		item->packet_id = cw1200_queue_mk_packet_id(queue->generation,
+		item->packet_id = ssw101b_queue_mk_packet_id(queue->generation,
 							    queue->queue_id,
 							    item->generation,
 							    item - queue->pool);
@@ -315,7 +315,7 @@ int cw1200_queue_put(struct cw1200_queue *queue,
 		    queue->num_queued >=
 		    (queue->capacity - (num_present_cpus() - 1))) {
 			queue->overfull = true;
-			__cw1200_queue_lock(queue);
+			__ssw101b_queue_lock(queue);
 			mod_timer(&queue->gc, jiffies);
 		}
 	} else {
@@ -325,15 +325,15 @@ int cw1200_queue_put(struct cw1200_queue *queue,
 	return ret;
 }
 
-int cw1200_queue_get(struct cw1200_queue *queue,
+int ssw101b_queue_get(struct ssw101b_queue *queue,
 		     u32 link_id_map,
 		     struct wsm_tx **tx,
 		     struct ieee80211_tx_info **tx_info,
-		     const struct cw1200_txpriv **txpriv)
+		     const struct ssw101b_txpriv **txpriv)
 {
 	int ret = -ENOENT;
-	struct cw1200_queue_item *item;
-	struct cw1200_queue_stats *stats = queue->stats;
+	struct ssw101b_queue_item *item;
+	struct ssw101b_queue_stats *stats = queue->stats;
 	bool wakeup_stats = false;
 
 	spin_lock_bh(&queue->lock);
@@ -366,14 +366,14 @@ int cw1200_queue_get(struct cw1200_queue *queue,
 	return ret;
 }
 
-int cw1200_queue_requeue(struct cw1200_queue *queue, u32 packet_id)
+int ssw101b_queue_requeue(struct ssw101b_queue *queue, u32 packet_id)
 {
 	int ret = 0;
 	u8 queue_generation, queue_id, item_generation, item_id;
-	struct cw1200_queue_item *item;
-	struct cw1200_queue_stats *stats = queue->stats;
+	struct ssw101b_queue_item *item;
+	struct ssw101b_queue_stats *stats = queue->stats;
 
-	cw1200_queue_parse_id(packet_id, &queue_generation, &queue_id,
+	ssw101b_queue_parse_id(packet_id, &queue_generation, &queue_id,
 			      &item_generation, &item_id);
 
 	item = &queue->pool[item_id];
@@ -398,7 +398,7 @@ int cw1200_queue_requeue(struct cw1200_queue *queue, u32 packet_id)
 		spin_unlock_bh(&stats->lock);
 
 		item->generation = ++item_generation;
-		item->packet_id = cw1200_queue_mk_packet_id(queue_generation,
+		item->packet_id = ssw101b_queue_mk_packet_id(queue_generation,
 							    queue_id,
 							    item_generation,
 							    item_id);
@@ -408,16 +408,16 @@ int cw1200_queue_requeue(struct cw1200_queue *queue, u32 packet_id)
 	return ret;
 }
 
-int cw1200_queue_remove(struct cw1200_queue *queue, u32 packet_id)
+int ssw101b_queue_remove(struct ssw101b_queue *queue, u32 packet_id)
 {
 	int ret = 0;
 	u8 queue_generation, queue_id, item_generation, item_id;
-	struct cw1200_queue_item *item;
-	struct cw1200_queue_stats *stats = queue->stats;
+	struct ssw101b_queue_item *item;
+	struct ssw101b_queue_stats *stats = queue->stats;
 	struct sk_buff *gc_skb = NULL;
-	struct cw1200_txpriv gc_txpriv;
+	struct ssw101b_txpriv gc_txpriv;
 
-	cw1200_queue_parse_id(packet_id, &queue_generation, &queue_id,
+	ssw101b_queue_parse_id(packet_id, &queue_generation, &queue_id,
 			      &item_generation, &item_id);
 
 	item = &queue->pool[item_id];
@@ -448,7 +448,7 @@ int cw1200_queue_remove(struct cw1200_queue *queue, u32 packet_id)
 		if (queue->overfull &&
 		    (queue->num_queued <= (queue->capacity >> 1))) {
 			queue->overfull = false;
-			__cw1200_queue_unlock(queue);
+			__ssw101b_queue_unlock(queue);
 		}
 	}
 	spin_unlock_bh(&queue->lock);
@@ -459,14 +459,14 @@ int cw1200_queue_remove(struct cw1200_queue *queue, u32 packet_id)
 	return ret;
 }
 
-int cw1200_queue_get_skb(struct cw1200_queue *queue, u32 packet_id,
+int ssw101b_queue_get_skb(struct ssw101b_queue *queue, u32 packet_id,
 			 struct sk_buff **skb,
-			 const struct cw1200_txpriv **txpriv)
+			 const struct ssw101b_txpriv **txpriv)
 {
 	int ret = 0;
 	u8 queue_generation, queue_id, item_generation, item_id;
-	struct cw1200_queue_item *item;
-	cw1200_queue_parse_id(packet_id, &queue_generation, &queue_id,
+	struct ssw101b_queue_item *item;
+	ssw101b_queue_parse_id(packet_id, &queue_generation, &queue_id,
 			      &item_generation, &item_id);
 
 	item = &queue->pool[item_id];
@@ -489,25 +489,25 @@ int cw1200_queue_get_skb(struct cw1200_queue *queue, u32 packet_id,
 	return ret;
 }
 
-void cw1200_queue_lock(struct cw1200_queue *queue)
+void ssw101b_queue_lock(struct ssw101b_queue *queue)
 {
 	spin_lock_bh(&queue->lock);
-	__cw1200_queue_lock(queue);
+	__ssw101b_queue_lock(queue);
 	spin_unlock_bh(&queue->lock);
 }
 
-void cw1200_queue_unlock(struct cw1200_queue *queue)
+void ssw101b_queue_unlock(struct ssw101b_queue *queue)
 {
 	spin_lock_bh(&queue->lock);
-	__cw1200_queue_unlock(queue);
+	__ssw101b_queue_unlock(queue);
 	spin_unlock_bh(&queue->lock);
 }
 
-bool cw1200_queue_get_xmit_timestamp(struct cw1200_queue *queue,
+bool ssw101b_queue_get_xmit_timestamp(struct ssw101b_queue *queue,
 				     unsigned long *timestamp,
 				     u32 pending_frame_id)
 {
-	struct cw1200_queue_item *item;
+	struct ssw101b_queue_item *item;
 	bool ret;
 
 	spin_lock_bh(&queue->lock);
@@ -524,7 +524,7 @@ bool cw1200_queue_get_xmit_timestamp(struct cw1200_queue *queue,
 	return ret;
 }
 
-bool cw1200_queue_stats_is_empty(struct cw1200_queue_stats *stats,
+bool ssw101b_queue_stats_is_empty(struct ssw101b_queue_stats *stats,
 				 u32 link_id_map)
 {
 	bool empty = true;

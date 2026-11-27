@@ -5,7 +5,7 @@
  * Copyright (c) 2011, Sagrad Inc.
  * Author:  Solomon Peachy <speachy@sagrad.com>
  *
- * Based on cw1200_sdio.c
+ * Based on ssw101b_sdio.c
  * Copyright (c) 2010, ST-Ericsson
  * Author: Dmitry Tarnyagin <dmitry.tarnyagin@lockless.no>
  */
@@ -20,7 +20,7 @@
 #include <linux/spi/spi.h>
 #include <linux/device.h>
 
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "hwbus.h"
 #include <linux/platform_data/net-cw1200.h>
 #include "hwio.h"
@@ -28,13 +28,13 @@
 MODULE_AUTHOR("Solomon Peachy <speachy@sagrad.com>");
 MODULE_DESCRIPTION("mac80211 ST-Ericsson CW1200 SPI driver");
 MODULE_LICENSE("GPL");
-MODULE_ALIAS("spi:cw1200_wlan_spi");
+MODULE_ALIAS("spi:ssw101b_wlan_spi");
 
 /* #define SPI_DEBUG */
 
 struct hwbus_priv {
 	struct spi_device	*func;
-	struct cw1200_common	*core;
+	struct ssw101b_common	*core;
 	const struct cw1200_platform_data_spi *pdata;
 	spinlock_t		lock; /* Serialize all bus operations */
 	wait_queue_head_t       wq;
@@ -56,7 +56,7 @@ struct hwbus_priv {
    B1 B0 B3 B2
 */
 
-static int cw1200_spi_memcpy_fromio(struct hwbus_priv *self,
+static int ssw101b_spi_memcpy_fromio(struct hwbus_priv *self,
 				     unsigned int addr,
 				     void *dst, int count)
 {
@@ -122,7 +122,7 @@ static int cw1200_spi_memcpy_fromio(struct hwbus_priv *self,
 	return ret;
 }
 
-static int cw1200_spi_memcpy_toio(struct hwbus_priv *self,
+static int ssw101b_spi_memcpy_toio(struct hwbus_priv *self,
 				   unsigned int addr,
 				   const void *src, int count)
 {
@@ -193,7 +193,7 @@ static int cw1200_spi_memcpy_toio(struct hwbus_priv *self,
 	return rval;
 }
 
-static void cw1200_spi_lock(struct hwbus_priv *self)
+static void ssw101b_spi_lock(struct hwbus_priv *self)
 {
 	unsigned long flags;
 
@@ -219,7 +219,7 @@ static void cw1200_spi_lock(struct hwbus_priv *self)
 	return;
 }
 
-static void cw1200_spi_unlock(struct hwbus_priv *self)
+static void ssw101b_spi_unlock(struct hwbus_priv *self)
 {
 	unsigned long flags;
 
@@ -231,30 +231,30 @@ static void cw1200_spi_unlock(struct hwbus_priv *self)
 	return;
 }
 
-static irqreturn_t cw1200_spi_irq_handler(int irq, void *dev_id)
+static irqreturn_t ssw101b_spi_irq_handler(int irq, void *dev_id)
 {
 	struct hwbus_priv *self = dev_id;
 
 	if (self->core) {
-		cw1200_spi_lock(self);
-		cw1200_irq_handler(self->core);
-		cw1200_spi_unlock(self);
+		ssw101b_spi_lock(self);
+		ssw101b_irq_handler(self->core);
+		ssw101b_spi_unlock(self);
 		return IRQ_HANDLED;
 	} else {
 		return IRQ_NONE;
 	}
 }
 
-static int cw1200_spi_irq_subscribe(struct hwbus_priv *self)
+static int ssw101b_spi_irq_subscribe(struct hwbus_priv *self)
 {
 	int ret;
 
 	pr_debug("SW IRQ subscribe\n");
 
 	ret = request_threaded_irq(self->func->irq, NULL,
-				   cw1200_spi_irq_handler,
+				   ssw101b_spi_irq_handler,
 				   IRQF_TRIGGER_HIGH | IRQF_ONESHOT,
-				   "cw1200_wlan_irq", self);
+				   "ssw101b_wlan_irq", self);
 	if (WARN_ON(ret < 0))
 		goto exit;
 
@@ -270,14 +270,14 @@ exit:
 	return ret;
 }
 
-static void cw1200_spi_irq_unsubscribe(struct hwbus_priv *self)
+static void ssw101b_spi_irq_unsubscribe(struct hwbus_priv *self)
 {
 	pr_debug("SW IRQ unsubscribe\n");
 	disable_irq_wake(self->func->irq);
 	free_irq(self->func->irq, self);
 }
 
-static int cw1200_spi_off(struct hwbus_priv *self, const struct cw1200_platform_data_spi *pdata)
+static int ssw101b_spi_off(struct hwbus_priv *self, const struct cw1200_platform_data_spi *pdata)
 {
 	if (self->reset) {
 		/* Assert RESET, note active low */
@@ -293,7 +293,7 @@ static int cw1200_spi_off(struct hwbus_priv *self, const struct cw1200_platform_
 	return 0;
 }
 
-static int cw1200_spi_on(struct hwbus_priv *self, const struct cw1200_platform_data_spi *pdata)
+static int ssw101b_spi_on(struct hwbus_priv *self, const struct cw1200_platform_data_spi *pdata)
 {
 	/* Ensure I/Os are pulled low */
 	gpiod_direction_output(self->reset, 1); /* Active low */
@@ -331,27 +331,27 @@ static int cw1200_spi_on(struct hwbus_priv *self, const struct cw1200_platform_d
 	return 0;
 }
 
-static size_t cw1200_spi_align_size(struct hwbus_priv *self, size_t size)
+static size_t ssw101b_spi_align_size(struct hwbus_priv *self, size_t size)
 {
 	return size & 1 ? size + 1 : size;
 }
 
-static int cw1200_spi_pm(struct hwbus_priv *self, bool suspend)
+static int ssw101b_spi_pm(struct hwbus_priv *self, bool suspend)
 {
 	return irq_set_irq_wake(self->func->irq, suspend);
 }
 
-static const struct hwbus_ops cw1200_spi_hwbus_ops = {
-	.hwbus_memcpy_fromio	= cw1200_spi_memcpy_fromio,
-	.hwbus_memcpy_toio	= cw1200_spi_memcpy_toio,
-	.lock			= cw1200_spi_lock,
-	.unlock			= cw1200_spi_unlock,
-	.align_size		= cw1200_spi_align_size,
-	.power_mgmt		= cw1200_spi_pm,
+static const struct hwbus_ops ssw101b_spi_hwbus_ops = {
+	.hwbus_memcpy_fromio	= ssw101b_spi_memcpy_fromio,
+	.hwbus_memcpy_toio	= ssw101b_spi_memcpy_toio,
+	.lock			= ssw101b_spi_lock,
+	.unlock			= ssw101b_spi_unlock,
+	.align_size		= ssw101b_spi_align_size,
+	.power_mgmt		= ssw101b_spi_pm,
 };
 
 /* Probe Function to be called by SPI stack when device is discovered */
-static int cw1200_spi_probe(struct spi_device *func)
+static int ssw101b_spi_probe(struct spi_device *func)
 {
 	const struct cw1200_platform_data_spi *plat_data =
 		dev_get_platdata(&func->dev);
@@ -373,7 +373,7 @@ static int cw1200_spi_probe(struct spi_device *func)
 	/* And finally.. */
 	func->mode = SPI_MODE_0;
 
-	pr_info("cw1200_wlan_spi: Probe called (CS %d M %d BPW %d CLK %d)\n",
+	pr_info("ssw101b_wlan_spi: Probe called (CS %d M %d BPW %d CLK %d)\n",
 		spi_get_chipselect(func, 0), func->mode, func->bits_per_word,
 		func->max_speed_hz);
 
@@ -388,15 +388,15 @@ static int cw1200_spi_probe(struct spi_device *func)
 	if (IS_ERR(self->reset))
 		return dev_err_probe(&func->dev, PTR_ERR(self->reset),
 				     "could not get reset GPIO\n");
-	gpiod_set_consumer_name(self->reset, "cw1200_wlan_reset");
+	gpiod_set_consumer_name(self->reset, "ssw101b_wlan_reset");
 
 	self->powerup = devm_gpiod_get_optional(&func->dev, "powerup", GPIOD_OUT_LOW);
 	if (IS_ERR(self->powerup))
 		return dev_err_probe(&func->dev, PTR_ERR(self->powerup),
 				     "could not get powerup GPIO\n");
-	gpiod_set_consumer_name(self->reset, "cw1200_wlan_powerup");
+	gpiod_set_consumer_name(self->reset, "ssw101b_wlan_powerup");
 
-	if (cw1200_spi_on(self, plat_data)) {
+	if (ssw101b_spi_on(self, plat_data)) {
 		pr_err("spi_on() failed!\n");
 		return -ENODEV;
 	}
@@ -414,9 +414,9 @@ static int cw1200_spi_probe(struct spi_device *func)
 
 	init_waitqueue_head(&self->wq);
 
-	status = cw1200_spi_irq_subscribe(self);
+	status = ssw101b_spi_irq_subscribe(self);
 
-	status = cw1200_core_probe(&cw1200_spi_hwbus_ops,
+	status = ssw101b_core_probe(&ssw101b_spi_hwbus_ops,
 				   self, &func->dev, &self->core,
 				   self->pdata->ref_clk,
 				   self->pdata->macaddr,
@@ -424,47 +424,47 @@ static int cw1200_spi_probe(struct spi_device *func)
 				   self->pdata->have_5ghz);
 
 	if (status) {
-		cw1200_spi_irq_unsubscribe(self);
-		cw1200_spi_off(self, plat_data);
+		ssw101b_spi_irq_unsubscribe(self);
+		ssw101b_spi_off(self, plat_data);
 	}
 
 	return status;
 }
 
 /* Disconnect Function to be called by SPI stack when device is disconnected */
-static void cw1200_spi_disconnect(struct spi_device *func)
+static void ssw101b_spi_disconnect(struct spi_device *func)
 {
 	struct hwbus_priv *self = spi_get_drvdata(func);
 
 	if (self) {
-		cw1200_spi_irq_unsubscribe(self);
+		ssw101b_spi_irq_unsubscribe(self);
 		if (self->core) {
-			cw1200_core_release(self->core);
+			ssw101b_core_release(self->core);
 			self->core = NULL;
 		}
-		cw1200_spi_off(self, dev_get_platdata(&func->dev));
+		ssw101b_spi_off(self, dev_get_platdata(&func->dev));
 	}
 }
 
-static int __maybe_unused cw1200_spi_suspend(struct device *dev)
+static int __maybe_unused ssw101b_spi_suspend(struct device *dev)
 {
 	struct hwbus_priv *self = spi_get_drvdata(to_spi_device(dev));
 
-	if (self && !cw1200_can_suspend(self->core))
+	if (self && !ssw101b_can_suspend(self->core))
 		return -EAGAIN;
 
 	/* XXX notify host that we have to keep CW1200 powered on? */
 	return 0;
 }
 
-static SIMPLE_DEV_PM_OPS(cw1200_pm_ops, cw1200_spi_suspend, NULL);
+static SIMPLE_DEV_PM_OPS(ssw101b_pm_ops, ssw101b_spi_suspend, NULL);
 
 static struct spi_driver spi_driver = {
-	.probe		= cw1200_spi_probe,
-	.remove		= cw1200_spi_disconnect,
+	.probe		= ssw101b_spi_probe,
+	.remove		= ssw101b_spi_disconnect,
 	.driver = {
-		.name		= "cw1200_wlan_spi",
-		.pm		= IS_ENABLED(CONFIG_PM) ? &cw1200_pm_ops : NULL,
+		.name		= "ssw101b_wlan_spi",
+		.pm		= IS_ENABLED(CONFIG_PM) ? &ssw101b_pm_ops : NULL,
 	},
 };
 

@@ -15,13 +15,13 @@
 #include <linux/sched.h>
 #include <linux/firmware.h>
 
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "fwio.h"
 #include "hwio.h"
 #include "hwbus.h"
 #include "bh.h"
 
-static int cw1200_get_hw_type(u32 config_reg_val, int *major_revision)
+static int ssw101b_get_hw_type(u32 config_reg_val, int *major_revision)
 {
 	int hw_type = -1;
 	u32 silicon_type = (config_reg_val >> 24) & 0x7;
@@ -48,7 +48,7 @@ static int cw1200_get_hw_type(u32 config_reg_val, int *major_revision)
 	return hw_type;
 }
 
-static int cw1200_load_firmware_cw1200(struct cw1200_common *priv)
+static int ssw101b_load_firmware_ssw101b(struct ssw101b_common *priv)
 {
 	int ret, block, num_blocks;
 	unsigned i;
@@ -61,52 +61,52 @@ static int cw1200_load_firmware_cw1200(struct cw1200_common *priv)
 	/* Macroses are local. */
 #define APB_WRITE(reg, val) \
 	do { \
-		ret = cw1200_apb_write_32(priv, CW1200_APB(reg), (val)); \
+		ret = ssw101b_apb_write_32(priv, SSW101B_APB(reg), (val)); \
 		if (ret < 0) \
 			goto exit; \
 	} while (0)
 #define APB_WRITE2(reg, val) \
 	do { \
-		ret = cw1200_apb_write_32(priv, CW1200_APB(reg), (val)); \
+		ret = ssw101b_apb_write_32(priv, SSW101B_APB(reg), (val)); \
 		if (ret < 0) \
 			goto free_buffer; \
 	} while (0)
 #define APB_READ(reg, val) \
 	do { \
-		ret = cw1200_apb_read_32(priv, CW1200_APB(reg), &(val)); \
+		ret = ssw101b_apb_read_32(priv, SSW101B_APB(reg), &(val)); \
 		if (ret < 0) \
 			goto free_buffer; \
 	} while (0)
 #define REG_WRITE(reg, val) \
 	do { \
-		ret = cw1200_reg_write_32(priv, (reg), (val)); \
+		ret = ssw101b_reg_write_32(priv, (reg), (val)); \
 		if (ret < 0) \
 			goto exit; \
 	} while (0)
 #define REG_READ(reg, val) \
 	do { \
-		ret = cw1200_reg_read_32(priv, (reg), &(val)); \
+		ret = ssw101b_reg_read_32(priv, (reg), &(val)); \
 		if (ret < 0) \
 			goto exit; \
 	} while (0)
 
 	switch (priv->hw_revision) {
-	case CW1200_HW_REV_CUT10:
+	case SSW101B_HW_REV_CUT10:
 		fw_path = FIRMWARE_CUT10;
 		if (!priv->sdd_path)
 			priv->sdd_path = SDD_FILE_10;
 		break;
-	case CW1200_HW_REV_CUT11:
+	case SSW101B_HW_REV_CUT11:
 		fw_path = FIRMWARE_CUT11;
 		if (!priv->sdd_path)
 			priv->sdd_path = SDD_FILE_11;
 		break;
-	case CW1200_HW_REV_CUT20:
+	case SSW101B_HW_REV_CUT20:
 		fw_path = FIRMWARE_CUT20;
 		if (!priv->sdd_path)
 			priv->sdd_path = SDD_FILE_20;
 		break;
-	case CW1200_HW_REV_CUT22:
+	case SSW101B_HW_REV_CUT22:
 		fw_path = FIRMWARE_CUT22;
 		if (!priv->sdd_path)
 			priv->sdd_path = SDD_FILE_22;
@@ -216,8 +216,8 @@ static int cw1200_load_firmware_cw1200(struct cw1200_common *priv)
 		}
 
 		/* send the block to sram */
-		ret = cw1200_apb_write(priv,
-			CW1200_APB(DOWNLOAD_FIFO_OFFSET +
+		ret = ssw101b_apb_write(priv,
+			SSW101B_APB(DOWNLOAD_FIFO_OFFSET +
 				   (put & (DOWNLOAD_FIFO_SIZE - 1))),
 			buf, tx_size);
 		if (ret < 0) {
@@ -262,12 +262,12 @@ exit:
 }
 
 
-static int config_reg_read(struct cw1200_common *priv, u32 *val)
+static int config_reg_read(struct ssw101b_common *priv, u32 *val)
 {
 	switch (priv->hw_type) {
 	case HIF_9000_SILICON_VERSATILE: {
 		u16 val16;
-		int ret = cw1200_reg_read_16(priv,
+		int ret = ssw101b_reg_read_16(priv,
 					     ST90TDS_CONFIG_REG_ID,
 					     &val16);
 		if (ret < 0)
@@ -278,28 +278,28 @@ static int config_reg_read(struct cw1200_common *priv, u32 *val)
 	case HIF_8601_VERSATILE:
 	case HIF_8601_SILICON:
 	default:
-		cw1200_reg_read_32(priv, ST90TDS_CONFIG_REG_ID, val);
+		ssw101b_reg_read_32(priv, ST90TDS_CONFIG_REG_ID, val);
 		break;
 	}
 	return 0;
 }
 
-static int config_reg_write(struct cw1200_common *priv, u32 val)
+static int config_reg_write(struct ssw101b_common *priv, u32 val)
 {
 	switch (priv->hw_type) {
 	case HIF_9000_SILICON_VERSATILE:
-		return cw1200_reg_write_16(priv,
+		return ssw101b_reg_write_16(priv,
 					   ST90TDS_CONFIG_REG_ID,
 					   (u16)val);
 	case HIF_8601_VERSATILE:
 	case HIF_8601_SILICON:
 	default:
-		return cw1200_reg_write_32(priv, ST90TDS_CONFIG_REG_ID, val);
+		return ssw101b_reg_write_32(priv, ST90TDS_CONFIG_REG_ID, val);
 	}
 	return 0;
 }
 
-int cw1200_load_firmware(struct cw1200_common *priv)
+int ssw101b_load_firmware(struct ssw101b_common *priv)
 {
 	int ret;
 	int i;
@@ -308,7 +308,7 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 	int major_revision = -1;
 
 	/* Read CONFIG Register */
-	ret = cw1200_reg_read_32(priv, ST90TDS_CONFIG_REG_ID, &val32);
+	ret = ssw101b_reg_read_32(priv, ST90TDS_CONFIG_REG_ID, &val32);
 	if (ret < 0) {
 		pr_err("Can't read config register.\n");
 		goto out;
@@ -320,7 +320,7 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 		goto out;
 	}
 
-	ret = cw1200_get_hw_type(val32, &major_revision);
+	ret = ssw101b_get_hw_type(val32, &major_revision);
 	if (ret < 0) {
 		pr_err("Can't deduce hardware type.\n");
 		goto out;
@@ -328,8 +328,8 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 	priv->hw_type = ret;
 
 	/* Set DPLL Reg value, and read back to confirm writes work */
-	ret = cw1200_reg_write_32(priv, ST90TDS_TSET_GEN_R_W_REG_ID,
-				  cw1200_dpll_from_clk(priv->hw_refclk));
+	ret = ssw101b_reg_write_32(priv, ST90TDS_TSET_GEN_R_W_REG_ID,
+				  ssw101b_dpll_from_clk(priv->hw_refclk));
 	if (ret < 0) {
 		pr_err("Can't write DPLL register.\n");
 		goto out;
@@ -337,28 +337,28 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 
 	msleep(20);
 
-	ret = cw1200_reg_read_32(priv,
+	ret = ssw101b_reg_read_32(priv,
 		ST90TDS_TSET_GEN_R_W_REG_ID, &val32);
 	if (ret < 0) {
 		pr_err("Can't read DPLL register.\n");
 		goto out;
 	}
 
-	if (val32 != cw1200_dpll_from_clk(priv->hw_refclk)) {
+	if (val32 != ssw101b_dpll_from_clk(priv->hw_refclk)) {
 		pr_err("Unable to initialise DPLL register. Wrote 0x%.8X, Read 0x%.8X.\n",
-		       cw1200_dpll_from_clk(priv->hw_refclk), val32);
+		       ssw101b_dpll_from_clk(priv->hw_refclk), val32);
 		ret = -EIO;
 		goto out;
 	}
 
 	/* Set wakeup bit in device */
-	ret = cw1200_reg_read_16(priv, ST90TDS_CONTROL_REG_ID, &val16);
+	ret = ssw101b_reg_read_16(priv, ST90TDS_CONTROL_REG_ID, &val16);
 	if (ret < 0) {
 		pr_err("set_wakeup: can't read control register.\n");
 		goto out;
 	}
 
-	ret = cw1200_reg_write_16(priv, ST90TDS_CONTROL_REG_ID,
+	ret = ssw101b_reg_write_16(priv, ST90TDS_CONTROL_REG_ID,
 		val16 | ST90TDS_CONT_WUP_BIT);
 	if (ret < 0) {
 		pr_err("set_wakeup: can't write control register.\n");
@@ -367,7 +367,7 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 
 	/* Wait for wakeup */
 	for (i = 0; i < 300; i += (1 + i / 2)) {
-		ret = cw1200_reg_read_16(priv,
+		ret = ssw101b_reg_read_16(priv,
 			ST90TDS_CONTROL_REG_ID, &val16);
 		if (ret < 0) {
 			pr_err("wait_for_wakeup: can't read control register.\n");
@@ -389,20 +389,20 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 	switch (major_revision) {
 	case 1:
 		/* CW1200 Hardware detection logic : Check for CUT1.1 */
-		ret = cw1200_ahb_read_32(priv, CW1200_CUT_ID_ADDR, &val32);
+		ret = ssw101b_ahb_read_32(priv, SSW101B_CUT_ID_ADDR, &val32);
 		if (ret) {
 			pr_err("HW detection: can't read CUT ID.\n");
 			goto out;
 		}
 
 		switch (val32) {
-		case CW1200_CUT_11_ID_STR:
+		case SSW101B_CUT_11_ID_STR:
 			pr_info("CW1x00 Cut 1.1 silicon detected.\n");
-			priv->hw_revision = CW1200_HW_REV_CUT11;
+			priv->hw_revision = SSW101B_HW_REV_CUT11;
 			break;
 		default:
 			pr_info("CW1x00 Cut 1.0 silicon detected.\n");
-			priv->hw_revision = CW1200_HW_REV_CUT10;
+			priv->hw_revision = SSW101B_HW_REV_CUT10;
 			break;
 		}
 
@@ -414,31 +414,31 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 		break;
 	case 2: {
 		u32 ar1, ar2, ar3;
-		ret = cw1200_ahb_read_32(priv, CW1200_CUT2_ID_ADDR, &ar1);
+		ret = ssw101b_ahb_read_32(priv, SSW101B_CUT2_ID_ADDR, &ar1);
 		if (ret) {
 			pr_err("(1) HW detection: can't read CUT ID\n");
 			goto out;
 		}
-		ret = cw1200_ahb_read_32(priv, CW1200_CUT2_ID_ADDR + 4, &ar2);
+		ret = ssw101b_ahb_read_32(priv, SSW101B_CUT2_ID_ADDR + 4, &ar2);
 		if (ret) {
 			pr_err("(2) HW detection: can't read CUT ID.\n");
 			goto out;
 		}
 
-		ret = cw1200_ahb_read_32(priv, CW1200_CUT2_ID_ADDR + 8, &ar3);
+		ret = ssw101b_ahb_read_32(priv, SSW101B_CUT2_ID_ADDR + 8, &ar3);
 		if (ret) {
 			pr_err("(3) HW detection: can't read CUT ID.\n");
 			goto out;
 		}
 
-		if (ar1 == CW1200_CUT_22_ID_STR1 &&
-		    ar2 == CW1200_CUT_22_ID_STR2 &&
-		    ar3 == CW1200_CUT_22_ID_STR3) {
+		if (ar1 == SSW101B_CUT_22_ID_STR1 &&
+		    ar2 == SSW101B_CUT_22_ID_STR2 &&
+		    ar3 == SSW101B_CUT_22_ID_STR3) {
 			pr_info("CW1x00 Cut 2.2 silicon detected.\n");
-			priv->hw_revision = CW1200_HW_REV_CUT22;
+			priv->hw_revision = SSW101B_HW_REV_CUT22;
 		} else {
 			pr_info("CW1x00 Cut 2.0 silicon detected.\n");
-			priv->hw_revision = CW1200_HW_REV_CUT20;
+			priv->hw_revision = SSW101B_HW_REV_CUT20;
 		}
 		break;
 	}
@@ -473,7 +473,7 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 			ret = -ENOTSUPP;
 			goto out;
 		}
-		ret = cw1200_load_firmware_cw1200(priv);
+		ret = ssw101b_load_firmware_ssw101b(priv);
 		break;
 	default:
 		pr_err("Can't perform firmware load for hw type %d.\n",
@@ -488,7 +488,7 @@ int cw1200_load_firmware(struct cw1200_common *priv)
 
 	/* Enable interrupt signalling */
 	priv->hwbus_ops->lock(priv->hwbus_priv);
-	ret = __cw1200_irq_enable(priv, 1);
+	ret = __ssw101b_irq_enable(priv, 1);
 	priv->hwbus_ops->unlock(priv->hwbus_priv);
 	if (ret < 0)
 		goto unsubscribe;
@@ -517,7 +517,7 @@ out:
 unsubscribe:
 	/* Disable interrupt signalling */
 	priv->hwbus_ops->lock(priv->hwbus_priv);
-	ret = __cw1200_irq_enable(priv, 0);
+	ret = __ssw101b_irq_enable(priv, 0);
 	priv->hwbus_ops->unlock(priv->hwbus_priv);
 	return ret;
 }

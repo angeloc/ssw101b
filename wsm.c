@@ -13,7 +13,7 @@
 #include <linux/sched.h>
 #include <linux/random.h>
 
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "wsm.h"
 #include "bh.h"
 #include "sta.h"
@@ -78,7 +78,7 @@
 static void wsm_buf_reset(struct wsm_buf *buf);
 static int wsm_buf_reserve(struct wsm_buf *buf, size_t extra_size);
 
-static int wsm_cmd_send(struct cw1200_common *priv,
+static int wsm_cmd_send(struct ssw101b_common *priv,
 			struct wsm_buf *buf,
 			void *arg, u16 cmd, long tmo);
 
@@ -88,7 +88,7 @@ static int wsm_cmd_send(struct cw1200_common *priv,
 /* ******************************************************************** */
 /* WSM API implementation						*/
 
-static int wsm_generic_confirm(struct cw1200_common *priv,
+static int wsm_generic_confirm(struct ssw101b_common *priv,
 			     void *arg,
 			     struct wsm_buf *buf)
 {
@@ -102,7 +102,7 @@ underflow:
 	return -EINVAL;
 }
 
-int wsm_configuration(struct cw1200_common *priv, struct wsm_configuration *arg)
+int wsm_configuration(struct ssw101b_common *priv, struct wsm_configuration *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -131,7 +131,7 @@ nomem:
 	return -ENOMEM;
 }
 
-static int wsm_configuration_confirm(struct cw1200_common *priv,
+static int wsm_configuration_confirm(struct ssw101b_common *priv,
 				     struct wsm_configuration *arg,
 				     struct wsm_buf *buf)
 {
@@ -160,7 +160,7 @@ underflow:
 
 /* ******************************************************************** */
 
-int wsm_reset(struct cw1200_common *priv, const struct wsm_reset *arg)
+int wsm_reset(struct ssw101b_common *priv, const struct wsm_reset *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -186,7 +186,7 @@ struct wsm_mib {
 	size_t buf_size;
 };
 
-int wsm_read_mib(struct cw1200_common *priv, u16 mib_id, void *_buf,
+int wsm_read_mib(struct ssw101b_common *priv, u16 mib_id, void *_buf,
 			size_t buf_size)
 {
 	int ret;
@@ -211,7 +211,7 @@ nomem:
 	return -ENOMEM;
 }
 
-static int wsm_read_mib_confirm(struct cw1200_common *priv,
+static int wsm_read_mib_confirm(struct ssw101b_common *priv,
 				struct wsm_mib *arg,
 				struct wsm_buf *buf)
 {
@@ -237,7 +237,7 @@ underflow:
 
 /* ******************************************************************** */
 
-int wsm_write_mib(struct cw1200_common *priv, u16 mib_id, void *_buf,
+int wsm_write_mib(struct ssw101b_common *priv, u16 mib_id, void *_buf,
 			size_t buf_size)
 {
 	int ret;
@@ -264,7 +264,7 @@ nomem:
 	return -ENOMEM;
 }
 
-static int wsm_write_mib_confirm(struct cw1200_common *priv,
+static int wsm_write_mib_confirm(struct ssw101b_common *priv,
 				struct wsm_mib *arg,
 				struct wsm_buf *buf)
 {
@@ -277,14 +277,14 @@ static int wsm_write_mib_confirm(struct cw1200_common *priv,
 	if (arg->mib_id == WSM_MIB_ID_OPERATIONAL_POWER_MODE) {
 		/* OperationalMode: update PM status. */
 		const char *p = arg->buf;
-		cw1200_enable_powersave(priv, (p[0] & 0x0F) ? true : false);
+		ssw101b_enable_powersave(priv, (p[0] & 0x0F) ? true : false);
 	}
 	return 0;
 }
 
 /* ******************************************************************** */
 
-int wsm_scan(struct cw1200_common *priv, const struct wsm_scan *arg)
+int wsm_scan(struct ssw101b_common *priv, const struct wsm_scan *arg)
 {
 	int i;
 	int ret;
@@ -337,7 +337,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_stop_scan(struct cw1200_common *priv)
+int wsm_stop_scan(struct ssw101b_common *priv)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -349,7 +349,7 @@ int wsm_stop_scan(struct cw1200_common *priv)
 }
 
 
-static int wsm_tx_confirm(struct cw1200_common *priv,
+static int wsm_tx_confirm(struct ssw101b_common *priv,
 			  struct wsm_buf *buf,
 			  int link_id)
 {
@@ -363,7 +363,7 @@ static int wsm_tx_confirm(struct cw1200_common *priv,
 	tx_confirm.media_delay = WSM_GET32(buf);
 	tx_confirm.tx_queue_delay = WSM_GET32(buf);
 
-	cw1200_tx_confirm_cb(priv, link_id, &tx_confirm);
+	ssw101b_tx_confirm_cb(priv, link_id, &tx_confirm);
 	return 0;
 
 underflow:
@@ -371,7 +371,7 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_multi_tx_confirm(struct cw1200_common *priv,
+static int wsm_multi_tx_confirm(struct ssw101b_common *priv,
 				struct wsm_buf *buf, int link_id)
 {
 	int ret;
@@ -387,10 +387,10 @@ static int wsm_multi_tx_confirm(struct cw1200_common *priv,
 		if (ret < 0)
 			return ret;
 		else if (ret > 0)
-			cw1200_bh_wakeup(priv);
+			ssw101b_bh_wakeup(priv);
 	}
 
-	cw1200_debug_txed_multi(priv, count);
+	ssw101b_debug_txed_multi(priv, count);
 	do {
 		ret = wsm_tx_confirm(priv, buf, link_id);
 	} while (!ret && --count);
@@ -404,7 +404,7 @@ underflow:
 
 /* ******************************************************************** */
 
-static int wsm_join_confirm(struct cw1200_common *priv,
+static int wsm_join_confirm(struct ssw101b_common *priv,
 			    struct wsm_join_cnf *arg,
 			    struct wsm_buf *buf)
 {
@@ -422,7 +422,7 @@ underflow:
 	return -EINVAL;
 }
 
-int wsm_join(struct cw1200_common *priv, struct wsm_join *arg)
+int wsm_join(struct ssw101b_common *priv, struct wsm_join *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -460,7 +460,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_set_bss_params(struct cw1200_common *priv,
+int wsm_set_bss_params(struct ssw101b_common *priv,
 		       const struct wsm_set_bss_params *arg)
 {
 	int ret;
@@ -486,7 +486,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_add_key(struct cw1200_common *priv, const struct wsm_add_key *arg)
+int wsm_add_key(struct ssw101b_common *priv, const struct wsm_add_key *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -508,7 +508,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_remove_key(struct cw1200_common *priv, const struct wsm_remove_key *arg)
+int wsm_remove_key(struct ssw101b_common *priv, const struct wsm_remove_key *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -532,7 +532,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_set_tx_queue_params(struct cw1200_common *priv,
+int wsm_set_tx_queue_params(struct ssw101b_common *priv,
 		const struct wsm_set_tx_queue_params *arg, u8 id)
 {
 	int ret;
@@ -561,7 +561,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_set_edca_params(struct cw1200_common *priv,
+int wsm_set_edca_params(struct ssw101b_common *priv,
 				const struct wsm_edca_params *arg)
 {
 	int ret;
@@ -608,7 +608,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_switch_channel(struct cw1200_common *priv,
+int wsm_switch_channel(struct ssw101b_common *priv,
 			const struct wsm_switch_channel *arg)
 {
 	int ret;
@@ -637,7 +637,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_set_pm(struct cw1200_common *priv, const struct wsm_set_pm *arg)
+int wsm_set_pm(struct ssw101b_common *priv, const struct wsm_set_pm *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -663,7 +663,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_start(struct cw1200_common *priv, const struct wsm_start *arg)
+int wsm_start(struct ssw101b_common *priv, const struct wsm_start *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -696,7 +696,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_beacon_transmit(struct cw1200_common *priv,
+int wsm_beacon_transmit(struct ssw101b_common *priv,
 			const struct wsm_beacon_transmit *arg)
 {
 	int ret;
@@ -719,7 +719,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_start_find(struct cw1200_common *priv)
+int wsm_start_find(struct ssw101b_common *priv)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -732,7 +732,7 @@ int wsm_start_find(struct cw1200_common *priv)
 
 /* ******************************************************************** */
 
-int wsm_stop_find(struct cw1200_common *priv)
+int wsm_stop_find(struct ssw101b_common *priv)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -745,7 +745,7 @@ int wsm_stop_find(struct cw1200_common *priv)
 
 /* ******************************************************************** */
 
-int wsm_map_link(struct cw1200_common *priv, const struct wsm_map_link *arg)
+int wsm_map_link(struct ssw101b_common *priv, const struct wsm_map_link *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
@@ -768,7 +768,7 @@ nomem:
 
 /* ******************************************************************** */
 
-int wsm_update_ie(struct cw1200_common *priv,
+int wsm_update_ie(struct ssw101b_common *priv,
 		  const struct wsm_update_ie *arg)
 {
 	int ret;
@@ -791,7 +791,7 @@ nomem:
 }
 
 /* ******************************************************************** */
-int wsm_set_probe_responder(struct cw1200_common *priv, bool enable)
+int wsm_set_probe_responder(struct ssw101b_common *priv, bool enable)
 {
 	priv->rx_filter.probeResponder = enable;
 	return wsm_set_rx_filter(priv, &priv->rx_filter);
@@ -799,7 +799,7 @@ int wsm_set_probe_responder(struct cw1200_common *priv, bool enable)
 
 /* ******************************************************************** */
 /* WSM indication events implementation					*/
-const char * const cw1200_fw_types[] = {
+const char * const ssw101b_fw_types[] = {
 	"ETF",
 	"WFM",
 	"WSM",
@@ -807,7 +807,7 @@ const char * const cw1200_fw_types[] = {
 	"Platform test"
 };
 
-static int wsm_startup_indication(struct cw1200_common *priv,
+static int wsm_startup_indication(struct ssw101b_common *priv,
 					struct wsm_buf *buf)
 {
 	priv->wsm_caps.input_buffers     = WSM_GET16(buf);
@@ -837,7 +837,7 @@ static int wsm_startup_indication(struct cw1200_common *priv,
 		priv->wsm_caps.input_buffers,
 		priv->wsm_caps.input_buffer_size,
 		priv->wsm_caps.hw_id, priv->wsm_caps.hw_subid,
-		cw1200_fw_types[priv->wsm_caps.fw_type],
+		ssw101b_fw_types[priv->wsm_caps.fw_type],
 		priv->wsm_caps.fw_label, priv->wsm_caps.fw_ver,
 		priv->wsm_caps.fw_build,
 		priv->wsm_caps.fw_api, priv->wsm_caps.fw_cap);
@@ -857,7 +857,7 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_receive_indication(struct cw1200_common *priv,
+static int wsm_receive_indication(struct ssw101b_common *priv,
 				  int link_id,
 				  struct wsm_buf *buf,
 				  struct sk_buff **skb_p)
@@ -893,7 +893,7 @@ static int wsm_receive_indication(struct cw1200_common *priv,
 	hdr_len = buf->data - buf->begin;
 	skb_pull(*skb_p, hdr_len);
 	if (!rx.status && ieee80211_is_deauth(fctl)) {
-		if (priv->join_status == CW1200_JOIN_STATUS_STA) {
+		if (priv->join_status == SSW101B_JOIN_STATUS_STA) {
 			/* Shedule unjoin work */
 			pr_debug("[WSM] Issue unjoin command (RX).\n");
 			wsm_lock_tx_async(priv);
@@ -902,7 +902,7 @@ static int wsm_receive_indication(struct cw1200_common *priv,
 				wsm_unlock_tx(priv);
 		}
 	}
-	cw1200_rx_cb(priv, &rx, link_id, skb_p);
+	ssw101b_rx_cb(priv, &rx, link_id, skb_p);
 	if (*skb_p)
 		skb_push(*skb_p, hdr_len);
 
@@ -912,17 +912,17 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_event_indication(struct cw1200_common *priv, struct wsm_buf *buf)
+static int wsm_event_indication(struct ssw101b_common *priv, struct wsm_buf *buf)
 {
 	int first;
-	struct cw1200_wsm_event *event;
+	struct ssw101b_wsm_event *event;
 
 	if (priv->mode == NL80211_IFTYPE_UNSPECIFIED) {
 		/* STA is stopped. */
 		return 0;
 	}
 
-	event = kzalloc_obj(struct cw1200_wsm_event);
+	event = kzalloc_obj(struct ssw101b_wsm_event);
 	if (!event)
 		return -ENOMEM;
 
@@ -947,7 +947,7 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_channel_switch_indication(struct cw1200_common *priv,
+static int wsm_channel_switch_indication(struct ssw101b_common *priv,
 					 struct wsm_buf *buf)
 {
 	WARN_ON(WSM_GET32(buf));
@@ -963,7 +963,7 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_set_pm_indication(struct cw1200_common *priv,
+static int wsm_set_pm_indication(struct ssw101b_common *priv,
 				 struct wsm_buf *buf)
 {
 	/* TODO:  Check buf (struct wsm_set_pm_complete) for validity */
@@ -974,12 +974,12 @@ static int wsm_set_pm_indication(struct cw1200_common *priv,
 	return 0;
 }
 
-static int wsm_scan_started(struct cw1200_common *priv, void *arg,
+static int wsm_scan_started(struct ssw101b_common *priv, void *arg,
 			    struct wsm_buf *buf)
 {
 	u32 status = WSM_GET32(buf);
 	if (status != WSM_STATUS_SUCCESS) {
-		cw1200_scan_failed_cb(priv);
+		ssw101b_scan_failed_cb(priv);
 		return -EINVAL;
 	}
 	return 0;
@@ -989,14 +989,14 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_scan_complete_indication(struct cw1200_common *priv,
+static int wsm_scan_complete_indication(struct ssw101b_common *priv,
 					struct wsm_buf *buf)
 {
 	struct wsm_scan_complete arg;
 	arg.status = WSM_GET32(buf);
 	arg.psm = WSM_GET8(buf);
 	arg.num_channels = WSM_GET8(buf);
-	cw1200_scan_complete_cb(priv, &arg);
+	ssw101b_scan_complete_cb(priv, &arg);
 
 	return 0;
 
@@ -1004,13 +1004,13 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_join_complete_indication(struct cw1200_common *priv,
+static int wsm_join_complete_indication(struct ssw101b_common *priv,
 					struct wsm_buf *buf)
 {
 	struct wsm_join_complete arg;
 	arg.status = WSM_GET32(buf);
 	pr_debug("[WSM] Join complete indication, status: %d\n", arg.status);
-	cw1200_join_complete_cb(priv, &arg);
+	ssw101b_join_complete_cb(priv, &arg);
 
 	return 0;
 
@@ -1018,14 +1018,14 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_find_complete_indication(struct cw1200_common *priv,
+static int wsm_find_complete_indication(struct ssw101b_common *priv,
 					struct wsm_buf *buf)
 {
 	pr_warn("Implement find_complete_indication\n");
 	return 0;
 }
 
-static int wsm_ba_timeout_indication(struct cw1200_common *priv,
+static int wsm_ba_timeout_indication(struct ssw101b_common *priv,
 				     struct wsm_buf *buf)
 {
 	u8 tid;
@@ -1045,7 +1045,7 @@ underflow:
 	return -EINVAL;
 }
 
-static int wsm_suspend_resume_indication(struct cw1200_common *priv,
+static int wsm_suspend_resume_indication(struct ssw101b_common *priv,
 					 int link_id, struct wsm_buf *buf)
 {
 	u32 flags;
@@ -1057,7 +1057,7 @@ static int wsm_suspend_resume_indication(struct cw1200_common *priv,
 	arg.multicast = !!(flags & 8);
 	arg.queue = (flags >> 1) & 3;
 
-	cw1200_suspend_resume(priv, &arg);
+	ssw101b_suspend_resume(priv, &arg);
 
 	return 0;
 
@@ -1069,7 +1069,7 @@ underflow:
 /* ******************************************************************** */
 /* WSM TX								*/
 
-static int wsm_cmd_send(struct cw1200_common *priv,
+static int wsm_cmd_send(struct ssw101b_common *priv,
 			struct wsm_buf *buf,
 			void *arg, u16 cmd, long tmo)
 {
@@ -1118,7 +1118,7 @@ static int wsm_cmd_send(struct cw1200_common *priv,
 	priv->wsm_cmd.cmd = cmd;
 	spin_unlock(&priv->wsm_cmd.lock);
 
-	cw1200_bh_wakeup(priv);
+	ssw101b_bh_wakeup(priv);
 
 	/* Wait for command completion */
 	ret = wait_event_timeout(priv->wsm_cmd_wq,
@@ -1157,7 +1157,7 @@ done:
 /* ******************************************************************** */
 /* WSM TX port control							*/
 
-void wsm_lock_tx(struct cw1200_common *priv)
+void wsm_lock_tx(struct ssw101b_common *priv)
 {
 	wsm_cmd_lock(priv);
 	if (atomic_inc_return(&priv->tx_lock) == 1) {
@@ -1167,13 +1167,13 @@ void wsm_lock_tx(struct cw1200_common *priv)
 	wsm_cmd_unlock(priv);
 }
 
-void wsm_lock_tx_async(struct cw1200_common *priv)
+void wsm_lock_tx_async(struct ssw101b_common *priv)
 {
 	if (atomic_inc_return(&priv->tx_lock) == 1)
 		pr_debug("[WSM] TX is locked (async).\n");
 }
 
-bool wsm_flush_tx(struct cw1200_common *priv)
+bool wsm_flush_tx(struct ssw101b_common *priv)
 {
 	unsigned long timestamp = jiffies;
 	bool pending = false;
@@ -1197,7 +1197,7 @@ bool wsm_flush_tx(struct cw1200_common *priv)
 	} else {
 		/* Get a timestamp of "oldest" frame */
 		for (i = 0; i < 4; ++i)
-			pending |= cw1200_queue_get_xmit_timestamp(
+			pending |= ssw101b_queue_get_xmit_timestamp(
 					&priv->tx_queue[i],
 					&timestamp, 0xffffffff);
 		/* If there's nothing pending, we're good */
@@ -1220,7 +1220,7 @@ bool wsm_flush_tx(struct cw1200_common *priv)
 	}
 }
 
-void wsm_unlock_tx(struct cw1200_common *priv)
+void wsm_unlock_tx(struct ssw101b_common *priv)
 {
 	int tx_lock;
 	tx_lock = atomic_dec_return(&priv->tx_lock);
@@ -1228,7 +1228,7 @@ void wsm_unlock_tx(struct cw1200_common *priv)
 
 	if (tx_lock == 0) {
 		if (!priv->bh_error)
-			cw1200_bh_wakeup(priv);
+			ssw101b_bh_wakeup(priv);
 		pr_debug("[WSM] TX is unlocked.\n");
 	}
 }
@@ -1236,7 +1236,7 @@ void wsm_unlock_tx(struct cw1200_common *priv)
 /* ******************************************************************** */
 /* WSM RX								*/
 
-int wsm_handle_exception(struct cw1200_common *priv, u8 *data, size_t len)
+int wsm_handle_exception(struct ssw101b_common *priv, u8 *data, size_t len)
 {
 	struct wsm_buf buf;
 	u32 reason;
@@ -1292,7 +1292,7 @@ underflow:
 	return -EINVAL;
 }
 
-int wsm_handle_rx(struct cw1200_common *priv, u16 id,
+int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 		  struct wsm_hdr *wsm, struct sk_buff **skb_p)
 {
 	int ret = 0;
@@ -1384,7 +1384,7 @@ int wsm_handle_rx(struct cw1200_common *priv, u16 id,
 					   id & ~0x0400);
 
 				/* often 0x407 and 0x410 occur, this means we're dead.. */
-				if (priv->join_status >= CW1200_JOIN_STATUS_JOINING) {
+				if (priv->join_status >= SSW101B_JOIN_STATUS_JOINING) {
 					wsm_lock_tx(priv);
 					if (queue_work(priv->workqueue, &priv->unjoin_work) <= 0)
 						wsm_unlock_tx(priv);
@@ -1450,11 +1450,11 @@ out:
 	return ret;
 }
 
-static bool wsm_handle_tx_data(struct cw1200_common *priv,
+static bool wsm_handle_tx_data(struct ssw101b_common *priv,
 			       struct wsm_tx *wsm,
 			       const struct ieee80211_tx_info *tx_info,
-			       const struct cw1200_txpriv *txpriv,
-			       struct cw1200_queue *queue)
+			       const struct ssw101b_txpriv *txpriv,
+			       struct ssw101b_queue *queue)
 {
 	bool handled = false;
 	const struct ieee80211_hdr *frame =
@@ -1469,9 +1469,9 @@ static bool wsm_handle_tx_data(struct cw1200_common *priv,
 
 	switch (priv->mode) {
 	case NL80211_IFTYPE_STATION:
-		if (priv->join_status == CW1200_JOIN_STATUS_MONITOR)
+		if (priv->join_status == SSW101B_JOIN_STATUS_MONITOR)
 			action = do_tx;
-		else if (priv->join_status < CW1200_JOIN_STATUS_PRE_STA)
+		else if (priv->join_status < SSW101B_JOIN_STATUS_PRE_STA)
 			action = do_drop;
 		break;
 	case NL80211_IFTYPE_AP:
@@ -1483,8 +1483,8 @@ static bool wsm_handle_tx_data(struct cw1200_common *priv,
 				   "A frame with expired link id is dropped.\n");
 			action = do_drop;
 		}
-		if (cw1200_queue_get_generation(wsm->packet_id) >
-				CW1200_MAX_REQUEUE_ATTEMPTS) {
+		if (ssw101b_queue_get_generation(wsm->packet_id) >
+				SSW101B_MAX_REQUEUE_ATTEMPTS) {
 			/* HACK!!! WSM324 firmware has tendency to requeue
 			 * multicast frames in a loop, causing performance
 			 * drop and high power consumption of the driver.
@@ -1497,7 +1497,7 @@ static bool wsm_handle_tx_data(struct cw1200_common *priv,
 		}
 		break;
 	case NL80211_IFTYPE_ADHOC:
-		if (priv->join_status != CW1200_JOIN_STATUS_IBSS)
+		if (priv->join_status != SSW101B_JOIN_STATUS_IBSS)
 			action = do_drop;
 		break;
 	case NL80211_IFTYPE_MESH_POINT:
@@ -1551,7 +1551,7 @@ static bool wsm_handle_tx_data(struct cw1200_common *priv,
 		break;
 	case do_drop:
 		pr_debug("[WSM] Drop frame (0x%.4X).\n", fctl);
-		BUG_ON(cw1200_queue_remove(queue, wsm->packet_id));
+		BUG_ON(ssw101b_queue_remove(queue, wsm->packet_id));
 		handled = true;
 		break;
 	case do_wep:
@@ -1573,11 +1573,11 @@ static bool wsm_handle_tx_data(struct cw1200_common *priv,
 	return handled;
 }
 
-static int cw1200_get_prio_queue(struct cw1200_common *priv,
+static int ssw101b_get_prio_queue(struct ssw101b_common *priv,
 				 u32 link_id_map, int *total)
 {
-	static const int urgent = BIT(CW1200_LINK_ID_AFTER_DTIM) |
-		BIT(CW1200_LINK_ID_UAPSD);
+	static const int urgent = BIT(SSW101B_LINK_ID_AFTER_DTIM) |
+		BIT(SSW101B_LINK_ID_UAPSD);
 	struct wsm_edca_queue_params *edca;
 	unsigned score, best = -1;
 	int winner = -1;
@@ -1586,7 +1586,7 @@ static int cw1200_get_prio_queue(struct cw1200_common *priv,
 
 	/* search for a winner using edca params */
 	for (i = 0; i < 4; ++i) {
-		queued = cw1200_queue_get_num_queued(&priv->tx_queue[i],
+		queued = ssw101b_queue_get_num_queued(&priv->tx_queue[i],
 				link_id_map);
 		if (!queued)
 			continue;
@@ -1604,10 +1604,10 @@ static int cw1200_get_prio_queue(struct cw1200_common *priv,
 	/* override winner if bursting */
 	if (winner >= 0 && priv->tx_burst_idx >= 0 &&
 	    winner != priv->tx_burst_idx &&
-	    !cw1200_queue_get_num_queued(
+	    !ssw101b_queue_get_num_queued(
 		    &priv->tx_queue[winner],
 		    link_id_map & urgent) &&
-	    cw1200_queue_get_num_queued(
+	    ssw101b_queue_get_num_queued(
 		    &priv->tx_queue[priv->tx_burst_idx],
 		    link_id_map))
 		winner = priv->tx_burst_idx;
@@ -1615,8 +1615,8 @@ static int cw1200_get_prio_queue(struct cw1200_common *priv,
 	return winner;
 }
 
-static int wsm_get_tx_queue_and_mask(struct cw1200_common *priv,
-				     struct cw1200_queue **queue_p,
+static int wsm_get_tx_queue_and_mask(struct ssw101b_common *priv,
+				     struct ssw101b_queue **queue_p,
 				     u32 *tx_allowed_mask_p,
 				     bool *more)
 {
@@ -1626,8 +1626,8 @@ static int wsm_get_tx_queue_and_mask(struct cw1200_common *priv,
 
 	/* Search for a queue with multicast frames buffered */
 	if (priv->tx_multicast) {
-		tx_allowed_mask = BIT(CW1200_LINK_ID_AFTER_DTIM);
-		idx = cw1200_get_prio_queue(priv,
+		tx_allowed_mask = BIT(SSW101B_LINK_ID_AFTER_DTIM);
+		idx = ssw101b_get_prio_queue(priv,
 				tx_allowed_mask, &total);
 		if (idx >= 0) {
 			*more = total > 1;
@@ -1637,14 +1637,14 @@ static int wsm_get_tx_queue_and_mask(struct cw1200_common *priv,
 
 	/* Search for unicast traffic */
 	tx_allowed_mask = ~priv->sta_asleep_mask;
-	tx_allowed_mask |= BIT(CW1200_LINK_ID_UAPSD);
+	tx_allowed_mask |= BIT(SSW101B_LINK_ID_UAPSD);
 	if (priv->sta_asleep_mask) {
 		tx_allowed_mask |= priv->pspoll_mask;
-		tx_allowed_mask &= ~BIT(CW1200_LINK_ID_AFTER_DTIM);
+		tx_allowed_mask &= ~BIT(SSW101B_LINK_ID_AFTER_DTIM);
 	} else {
-		tx_allowed_mask |= BIT(CW1200_LINK_ID_AFTER_DTIM);
+		tx_allowed_mask |= BIT(SSW101B_LINK_ID_AFTER_DTIM);
 	}
-	idx = cw1200_get_prio_queue(priv,
+	idx = ssw101b_get_prio_queue(priv,
 			tx_allowed_mask, &total);
 	if (idx < 0)
 		return -ENOENT;
@@ -1655,15 +1655,15 @@ found:
 	return 0;
 }
 
-int wsm_get_tx(struct cw1200_common *priv, u8 **data,
+int wsm_get_tx(struct ssw101b_common *priv, u8 **data,
 	       size_t *tx_len, int *burst)
 {
 	struct wsm_tx *wsm = NULL;
 	struct ieee80211_tx_info *tx_info;
-	struct cw1200_queue *queue = NULL;
+	struct ssw101b_queue *queue = NULL;
 	int queue_num;
 	u32 tx_allowed_mask = 0;
-	const struct cw1200_txpriv *txpriv = NULL;
+	const struct ssw101b_txpriv *txpriv = NULL;
 	int count = 0;
 
 	/* More is used only for broadcasts. */
@@ -1706,7 +1706,7 @@ int wsm_get_tx(struct cw1200_common *priv, u8 **data,
 			if (ret)
 				break;
 
-			if (cw1200_queue_get(queue,
+			if (ssw101b_queue_get(queue,
 					     tx_allowed_mask,
 					     &wsm, &tx_info, &txpriv))
 				continue;
@@ -1727,7 +1727,7 @@ int wsm_get_tx(struct cw1200_common *priv, u8 **data,
 			/* allow bursting if txop is set */
 			if (priv->edca.params[queue_num].txop_limit)
 				*burst = min(*burst,
-					     (int)cw1200_queue_get_num_queued(queue, tx_allowed_mask) + 1);
+					     (int)ssw101b_queue_get_num_queued(queue, tx_allowed_mask) + 1);
 			else
 				*burst = 1;
 
@@ -1760,7 +1760,7 @@ int wsm_get_tx(struct cw1200_common *priv, u8 **data,
 	return count;
 }
 
-void wsm_txed(struct cw1200_common *priv, u8 *data)
+void wsm_txed(struct ssw101b_common *priv, u8 *data)
 {
 	if (data == priv->wsm_cmd.ptr) {
 		spin_lock(&priv->wsm_cmd.lock);

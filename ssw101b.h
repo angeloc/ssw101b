@@ -12,8 +12,8 @@
  * Copyright 2004-2006 Jean-Baptiste Note <jbnote@gmail.com>, et al.
  */
 
-#ifndef CW1200_H
-#define CW1200_H
+#ifndef SSW101B_H
+#define SSW101B_H
 
 #include <linux/wait.h>
 #include <linux/mutex.h>
@@ -29,66 +29,66 @@
 /* Forward declarations */
 struct hwbus_ops;
 struct task_struct;
-struct cw1200_debug_priv;
+struct ssw101b_debug_priv;
 struct firmware;
 
-#define CW1200_MAX_CTRL_FRAME_LEN	(0x1000)
+#define SSW101B_MAX_CTRL_FRAME_LEN	(0x1000)
 
-#define CW1200_MAX_STA_IN_AP_MODE	(5)
-#define CW1200_LINK_ID_AFTER_DTIM	(CW1200_MAX_STA_IN_AP_MODE + 1)
-#define CW1200_LINK_ID_UAPSD		(CW1200_MAX_STA_IN_AP_MODE + 2)
-#define CW1200_LINK_ID_MAX		(CW1200_MAX_STA_IN_AP_MODE + 3)
-#define CW1200_MAX_REQUEUE_ATTEMPTS	(5)
+#define SSW101B_MAX_STA_IN_AP_MODE	(5)
+#define SSW101B_LINK_ID_AFTER_DTIM	(SSW101B_MAX_STA_IN_AP_MODE + 1)
+#define SSW101B_LINK_ID_UAPSD		(SSW101B_MAX_STA_IN_AP_MODE + 2)
+#define SSW101B_LINK_ID_MAX		(SSW101B_MAX_STA_IN_AP_MODE + 3)
+#define SSW101B_MAX_REQUEUE_ATTEMPTS	(5)
 
-#define CW1200_MAX_TID			(8)
+#define SSW101B_MAX_TID			(8)
 
-#define CW1200_BLOCK_ACK_CNT		(30)
-#define CW1200_BLOCK_ACK_THLD		(800)
-#define CW1200_BLOCK_ACK_HIST		(3)
-#define CW1200_BLOCK_ACK_INTERVAL	(1 * HZ / CW1200_BLOCK_ACK_HIST)
+#define SSW101B_BLOCK_ACK_CNT		(30)
+#define SSW101B_BLOCK_ACK_THLD		(800)
+#define SSW101B_BLOCK_ACK_HIST		(3)
+#define SSW101B_BLOCK_ACK_INTERVAL	(1 * HZ / SSW101B_BLOCK_ACK_HIST)
 
-#define CW1200_JOIN_TIMEOUT		(1 * HZ)
-#define CW1200_AUTH_TIMEOUT		(5 * HZ)
+#define SSW101B_JOIN_TIMEOUT		(1 * HZ)
+#define SSW101B_AUTH_TIMEOUT		(5 * HZ)
 
-struct cw1200_ht_info {
+struct ssw101b_ht_info {
 	struct ieee80211_sta_ht_cap     ht_cap;
 	enum nl80211_channel_type       channel_type;
 	u16                             operation_mode;
 };
 
 /* Please keep order */
-enum cw1200_join_status {
-	CW1200_JOIN_STATUS_PASSIVE = 0,
-	CW1200_JOIN_STATUS_MONITOR,
-	CW1200_JOIN_STATUS_JOINING,
-	CW1200_JOIN_STATUS_PRE_STA,
-	CW1200_JOIN_STATUS_STA,
-	CW1200_JOIN_STATUS_IBSS,
-	CW1200_JOIN_STATUS_AP,
+enum ssw101b_join_status {
+	SSW101B_JOIN_STATUS_PASSIVE = 0,
+	SSW101B_JOIN_STATUS_MONITOR,
+	SSW101B_JOIN_STATUS_JOINING,
+	SSW101B_JOIN_STATUS_PRE_STA,
+	SSW101B_JOIN_STATUS_STA,
+	SSW101B_JOIN_STATUS_IBSS,
+	SSW101B_JOIN_STATUS_AP,
 };
 
-enum cw1200_link_status {
-	CW1200_LINK_OFF,
-	CW1200_LINK_RESERVE,
-	CW1200_LINK_SOFT,
-	CW1200_LINK_HARD,
-	CW1200_LINK_RESET,
-	CW1200_LINK_RESET_REMAP,
+enum ssw101b_link_status {
+	SSW101B_LINK_OFF,
+	SSW101B_LINK_RESERVE,
+	SSW101B_LINK_SOFT,
+	SSW101B_LINK_HARD,
+	SSW101B_LINK_RESET,
+	SSW101B_LINK_RESET_REMAP,
 };
 
-extern int cw1200_power_mode;
-extern const char * const cw1200_fw_types[];
+extern int ssw101b_power_mode;
+extern const char * const ssw101b_fw_types[];
 
-struct cw1200_link_entry {
+struct ssw101b_link_entry {
 	unsigned long			timestamp;
-	enum cw1200_link_status		status;
-	enum cw1200_link_status		prev_status;
+	enum ssw101b_link_status		status;
+	enum ssw101b_link_status		prev_status;
 	u8				mac[ETH_ALEN];
-	u8				buffered[CW1200_MAX_TID];
+	u8				buffered[SSW101B_MAX_TID];
 	struct sk_buff_head		rx_queue;
 };
 
-struct cw1200_common {
+struct ssw101b_common {
 	/* interfaces to the rest of the stack */
 	struct ieee80211_hw		*hw;
 	struct ieee80211_vif		*vif;
@@ -111,10 +111,10 @@ struct cw1200_common {
 		HIF_8601_SILICON,
 	} hw_type;
 	enum {
-		CW1200_HW_REV_CUT10 = 10,
-		CW1200_HW_REV_CUT11 = 11,
-		CW1200_HW_REV_CUT20 = 20,
-		CW1200_HW_REV_CUT22 = 22,
+		SSW101B_HW_REV_CUT10 = 10,
+		SSW101B_HW_REV_CUT11 = 11,
+		SSW101B_HW_REV_CUT20 = 20,
+		SSW101B_HW_REV_CUT22 = 22,
 		CW1X60_HW_REV       = 40,
 	} hw_revision;
 	int                             hw_refclk;
@@ -122,13 +122,13 @@ struct cw1200_common {
 	const struct firmware		*sdd;
 	char                            *sdd_path;
 
-	struct cw1200_debug_priv	*debug;
+	struct ssw101b_debug_priv	*debug;
 
 	struct workqueue_struct		*workqueue;
 	struct mutex			conf_mutex;
 
-	struct cw1200_queue		tx_queue[4];
-	struct cw1200_queue_stats	tx_queue_stats;
+	struct ssw101b_queue		tx_queue[4];
+	struct ssw101b_queue_stats	tx_queue_stats;
 	int				tx_burst_idx;
 
 	/* firmware/hardware info */
@@ -145,7 +145,7 @@ struct cw1200_common {
 	struct wsm_tx_queue_params	tx_queue_params;
 	struct wsm_mib_association_mode	association_mode;
 	struct wsm_set_bss_params	bss_params;
-	struct cw1200_ht_info		ht_info;
+	struct ssw101b_ht_info		ht_info;
 	struct wsm_set_pm		powersave_mode;
 	struct wsm_set_pm		firmware_ps_mode;
 	int				cqm_rssi_thold;
@@ -170,7 +170,7 @@ struct cw1200_common {
 	u8				ba_rx_tid_mask;
 	u8				ba_tx_tid_mask;
 
-	struct cw1200_pm_state		pm_state;
+	struct ssw101b_pm_state		pm_state;
 
 	struct wsm_p2p_ps_modeinfo	p2p_ps_modeinfo;
 	struct wsm_uapsd_info		uapsd_info;
@@ -202,8 +202,8 @@ struct cw1200_common {
 	bool				device_can_sleep;
 
 	/* Scan status */
-	struct cw1200_scan scan;
-	/* Keep cw1200 awake (WUP = 1) 1 second after each scan to avoid
+	struct ssw101b_scan scan;
+	/* Keep ssw101b awake (WUP = 1) 1 second after each scan to avoid
 	 * FW issue with sleeping/waking up.
 	 */
 	atomic_t			recent_scan;
@@ -223,7 +223,7 @@ struct cw1200_common {
 	int				wsm_enable_wsm_dumps;
 
 	/* WSM Join */
-	enum cw1200_join_status	join_status;
+	enum ssw101b_join_status	join_status;
 	u32			pending_frame_id;
 	bool			join_pending;
 	struct delayed_work	join_timeout;
@@ -241,7 +241,7 @@ struct cw1200_common {
 
 	/* AP powersave */
 	u32			link_id_map;
-	struct cw1200_link_entry link_id_db[CW1200_MAX_STA_IN_AP_MODE];
+	struct ssw101b_link_entry link_id_db[SSW101B_MAX_STA_IN_AP_MODE];
 	struct work_struct	link_id_work;
 	struct delayed_work	link_id_gc_work;
 	u32			sta_asleep_mask;
@@ -282,39 +282,39 @@ struct cw1200_common {
 	u8			action_linkid;
 };
 
-struct cw1200_sta_priv {
+struct ssw101b_sta_priv {
 	int link_id;
 };
 
 /* interfaces for the drivers */
-int cw1200_core_probe(const struct hwbus_ops *hwbus_ops,
+int ssw101b_core_probe(const struct hwbus_ops *hwbus_ops,
 		      struct hwbus_priv *hwbus,
 		      struct device *pdev,
-		      struct cw1200_common **pself,
+		      struct ssw101b_common **pself,
 		      int ref_clk, const u8 *macaddr,
 		      const char *sdd_path, bool have_5ghz);
-void cw1200_core_release(struct cw1200_common *self);
+void ssw101b_core_release(struct ssw101b_common *self);
 
 #define FWLOAD_BLOCK_SIZE (1024)
 
-static inline int cw1200_is_ht(const struct cw1200_ht_info *ht_info)
+static inline int ssw101b_is_ht(const struct ssw101b_ht_info *ht_info)
 {
 	return ht_info->channel_type != NL80211_CHAN_NO_HT;
 }
 
-static inline int cw1200_ht_greenfield(const struct cw1200_ht_info *ht_info)
+static inline int ssw101b_ht_greenfield(const struct ssw101b_ht_info *ht_info)
 {
-	return cw1200_is_ht(ht_info) &&
+	return ssw101b_is_ht(ht_info) &&
 		(ht_info->ht_cap.cap & IEEE80211_HT_CAP_GRN_FLD) &&
 		!(ht_info->operation_mode &
 		  IEEE80211_HT_OP_MODE_NON_GF_STA_PRSNT);
 }
 
-static inline int cw1200_ht_ampdu_density(const struct cw1200_ht_info *ht_info)
+static inline int ssw101b_ht_ampdu_density(const struct ssw101b_ht_info *ht_info)
 {
-	if (!cw1200_is_ht(ht_info))
+	if (!ssw101b_is_ht(ht_info))
 		return 0;
 	return ht_info->ht_cap.ampdu_density;
 }
 
-#endif /* CW1200_H */
+#endif /* SSW101B_H */

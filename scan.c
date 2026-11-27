@@ -7,21 +7,21 @@
  */
 
 #include <linux/sched.h>
-#include "cw1200.h"
+#include "ssw101b.h"
 #include "scan.h"
 #include "sta.h"
 #include "pm.h"
 
-static void cw1200_scan_restart_delayed(struct cw1200_common *priv);
+static void ssw101b_scan_restart_delayed(struct ssw101b_common *priv);
 
-static int cw1200_scan_start(struct cw1200_common *priv, struct wsm_scan *scan)
+static int ssw101b_scan_start(struct ssw101b_common *priv, struct wsm_scan *scan)
 {
 	int ret, i;
 	int tmo = 2000;
 
 	switch (priv->join_status) {
-	case CW1200_JOIN_STATUS_PRE_STA:
-	case CW1200_JOIN_STATUS_JOINING:
+	case SSW101B_JOIN_STATUS_PRE_STA:
+	case SSW101B_JOIN_STATUS_JOINING:
 		return -EBUSY;
 	default:
 		break;
@@ -36,23 +36,23 @@ static int cw1200_scan_start(struct cw1200_common *priv, struct wsm_scan *scan)
 	cancel_delayed_work_sync(&priv->clear_recent_scan_work);
 	atomic_set(&priv->scan.in_progress, 1);
 	atomic_set(&priv->recent_scan, 1);
-	cw1200_pm_stay_awake(&priv->pm_state, msecs_to_jiffies(tmo));
+	ssw101b_pm_stay_awake(&priv->pm_state, msecs_to_jiffies(tmo));
 	queue_delayed_work(priv->workqueue, &priv->scan.timeout,
 			   msecs_to_jiffies(tmo));
 	ret = wsm_scan(priv, scan);
 	if (ret) {
 		atomic_set(&priv->scan.in_progress, 0);
 		cancel_delayed_work_sync(&priv->scan.timeout);
-		cw1200_scan_restart_delayed(priv);
+		ssw101b_scan_restart_delayed(priv);
 	}
 	return ret;
 }
 
-int cw1200_hw_scan(struct ieee80211_hw *hw,
+int ssw101b_hw_scan(struct ieee80211_hw *hw,
 		   struct ieee80211_vif *vif,
 		   struct ieee80211_scan_request *hw_req)
 {
-	struct cw1200_common *priv = hw->priv;
+	struct ssw101b_common *priv = hw->priv;
 	struct cfg80211_scan_request *req = &hw_req->req;
 	struct wsm_template_frame frame = {
 		.frame_type = WSM_FRAME_TYPE_PROBE_REQUEST,
@@ -63,7 +63,7 @@ int cw1200_hw_scan(struct ieee80211_hw *hw,
 		return -EINVAL;
 
 	/* Scan when P2P_GO corrupt firmware MiniAP mode */
-	if (priv->join_status == CW1200_JOIN_STATUS_AP)
+	if (priv->join_status == SSW101B_JOIN_STATUS_AP)
 		return -EOPNOTSUPP;
 
 	if (req->n_ssids == 1 && !req->ssids[0].ssid_len)
@@ -83,7 +83,7 @@ int cw1200_hw_scan(struct ieee80211_hw *hw,
 	if (req->ie_len)
 		skb_put_data(frame.skb, req->ie, req->ie_len);
 
-	/* will be unlocked in cw1200_scan_work() */
+	/* will be unlocked in ssw101b_scan_work() */
 	down(&priv->scan.lock);
 	mutex_lock(&priv->conf_mutex);
 
@@ -123,9 +123,9 @@ int cw1200_hw_scan(struct ieee80211_hw *hw,
 	return 0;
 }
 
-void cw1200_scan_work(struct work_struct *work)
+void ssw101b_scan_work(struct work_struct *work)
 {
-	struct cw1200_common *priv = container_of(work, struct cw1200_common,
+	struct ssw101b_common *priv = container_of(work, struct ssw101b_common,
 							scan.work);
 	struct ieee80211_channel **it;
 	struct wsm_scan scan = {
@@ -142,22 +142,22 @@ void cw1200_scan_work(struct work_struct *work)
 		 * Force unjoin in this case.
 		 */
 		if (cancel_delayed_work_sync(&priv->join_timeout) > 0)
-			cw1200_join_timeout(&priv->join_timeout.work);
+			ssw101b_join_timeout(&priv->join_timeout.work);
 	}
 
 	mutex_lock(&priv->conf_mutex);
 
 	if (first_run) {
-		if (priv->join_status == CW1200_JOIN_STATUS_STA &&
+		if (priv->join_status == SSW101B_JOIN_STATUS_STA &&
 		    !(priv->powersave_mode.mode & WSM_PSM_PS)) {
 			struct wsm_set_pm pm = priv->powersave_mode;
 			pm.mode = WSM_PSM_PS;
-			cw1200_set_pm(priv, &pm);
-		} else if (priv->join_status == CW1200_JOIN_STATUS_MONITOR) {
+			ssw101b_set_pm(priv, &pm);
+		} else if (priv->join_status == SSW101B_JOIN_STATUS_MONITOR) {
 			/* FW bug: driver has to restart p2p-dev mode
 			 * after scan
 			 */
-			cw1200_disable_listening(priv);
+			ssw101b_disable_listening(priv);
 		}
 	}
 
@@ -168,9 +168,9 @@ void cw1200_scan_work(struct work_struct *work)
 
 		if (priv->scan.output_power != priv->output_power)
 			wsm_set_output_power(priv, priv->output_power * 10);
-		if (priv->join_status == CW1200_JOIN_STATUS_STA &&
+		if (priv->join_status == SSW101B_JOIN_STATUS_STA &&
 		    !(priv->powersave_mode.mode & WSM_PSM_PS))
-			cw1200_set_pm(priv, &priv->powersave_mode);
+			ssw101b_set_pm(priv, &priv->powersave_mode);
 
 		if (priv->scan.status < 0)
 			wiphy_warn(priv->hw->wiphy,
@@ -184,7 +184,7 @@ void cw1200_scan_work(struct work_struct *work)
 				  "[SCAN] Scan canceled.\n");
 
 		priv->scan.req = NULL;
-		cw1200_scan_restart_delayed(priv);
+		ssw101b_scan_restart_delayed(priv);
 		wsm_unlock_tx(priv);
 		mutex_unlock(&priv->conf_mutex);
 		ieee80211_scan_completed(priv->hw, &info);
@@ -221,7 +221,7 @@ void cw1200_scan_work(struct work_struct *work)
 		 * FW team says that driver may not use FG scan
 		 * when joined.
 		 */
-		if (priv->join_status == CW1200_JOIN_STATUS_STA) {
+		if (priv->join_status == SSW101B_JOIN_STATUS_STA) {
 			scan.type = WSM_SCAN_TYPE_BACKGROUND;
 			scan.flags = WSM_SCAN_FLAG_FORCE_BACKGROUND;
 		}
@@ -246,7 +246,7 @@ void cw1200_scan_work(struct work_struct *work)
 			wsm_set_output_power(priv,
 					     priv->scan.output_power * 10);
 		}
-		priv->scan.status = cw1200_scan_start(priv, &scan);
+		priv->scan.status = ssw101b_scan_start(priv, &scan);
 		kfree(scan.ch);
 		if (priv->scan.status)
 			goto fail;
@@ -262,12 +262,12 @@ fail:
 	return;
 }
 
-static void cw1200_scan_restart_delayed(struct cw1200_common *priv)
+static void ssw101b_scan_restart_delayed(struct ssw101b_common *priv)
 {
 	/* FW bug: driver has to restart p2p-dev mode after scan. */
-	if (priv->join_status == CW1200_JOIN_STATUS_MONITOR) {
-		cw1200_enable_listening(priv);
-		cw1200_update_filtering(priv);
+	if (priv->join_status == SSW101B_JOIN_STATUS_MONITOR) {
+		ssw101b_enable_listening(priv);
+		ssw101b_update_filtering(priv);
 	}
 
 	if (priv->delayed_unjoin) {
@@ -277,25 +277,25 @@ static void cw1200_scan_restart_delayed(struct cw1200_common *priv)
 	} else if (priv->delayed_link_loss) {
 			wiphy_dbg(priv->hw->wiphy, "[CQM] Requeue BSS loss.\n");
 			priv->delayed_link_loss = 0;
-			cw1200_cqm_bssloss_sm(priv, 1, 0, 0);
+			ssw101b_cqm_bssloss_sm(priv, 1, 0, 0);
 	}
 }
 
-static void cw1200_scan_complete(struct cw1200_common *priv)
+static void ssw101b_scan_complete(struct ssw101b_common *priv)
 {
 	queue_delayed_work(priv->workqueue, &priv->clear_recent_scan_work, HZ);
 	if (priv->scan.direct_probe) {
 		wiphy_dbg(priv->hw->wiphy, "[SCAN] Direct probe complete.\n");
-		cw1200_scan_restart_delayed(priv);
+		ssw101b_scan_restart_delayed(priv);
 		priv->scan.direct_probe = 0;
 		up(&priv->scan.lock);
 		wsm_unlock_tx(priv);
 	} else {
-		cw1200_scan_work(&priv->scan.work);
+		ssw101b_scan_work(&priv->scan.work);
 	}
 }
 
-void cw1200_scan_failed_cb(struct cw1200_common *priv)
+void ssw101b_scan_failed_cb(struct ssw101b_common *priv)
 {
 	if (priv->mode == NL80211_IFTYPE_UNSPECIFIED)
 		/* STA is stopped. */
@@ -308,7 +308,7 @@ void cw1200_scan_failed_cb(struct cw1200_common *priv)
 }
 
 
-void cw1200_scan_complete_cb(struct cw1200_common *priv,
+void ssw101b_scan_complete_cb(struct ssw101b_common *priv,
 				struct wsm_scan_complete *arg)
 {
 	if (priv->mode == NL80211_IFTYPE_UNSPECIFIED)
@@ -321,18 +321,18 @@ void cw1200_scan_complete_cb(struct cw1200_common *priv,
 	}
 }
 
-void cw1200_clear_recent_scan_work(struct work_struct *work)
+void ssw101b_clear_recent_scan_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common,
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common,
 			     clear_recent_scan_work.work);
 	atomic_xchg(&priv->recent_scan, 0);
 }
 
-void cw1200_scan_timeout(struct work_struct *work)
+void ssw101b_scan_timeout(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, scan.timeout.work);
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, scan.timeout.work);
 	if (atomic_xchg(&priv->scan.in_progress, 0)) {
 		if (priv->scan.status > 0) {
 			priv->scan.status = 0;
@@ -343,17 +343,17 @@ void cw1200_scan_timeout(struct work_struct *work)
 			priv->scan.curr = priv->scan.end;
 			wsm_stop_scan(priv);
 		}
-		cw1200_scan_complete(priv);
+		ssw101b_scan_complete(priv);
 	}
 }
 
-void cw1200_probe_work(struct work_struct *work)
+void ssw101b_probe_work(struct work_struct *work)
 {
-	struct cw1200_common *priv =
-		container_of(work, struct cw1200_common, scan.probe_work.work);
-	u8 queue_id = cw1200_queue_get_queue_id(priv->pending_frame_id);
-	struct cw1200_queue *queue = &priv->tx_queue[queue_id];
-	const struct cw1200_txpriv *txpriv;
+	struct ssw101b_common *priv =
+		container_of(work, struct ssw101b_common, scan.probe_work.work);
+	u8 queue_id = ssw101b_queue_get_queue_id(priv->pending_frame_id);
+	struct ssw101b_queue *queue = &priv->tx_queue[queue_id];
+	const struct ssw101b_txpriv *txpriv;
 	struct wsm_tx *wsm;
 	struct wsm_template_frame frame = {
 		.frame_type = WSM_FRAME_TYPE_PROBE_REQUEST,
@@ -390,7 +390,7 @@ void cw1200_probe_work(struct work_struct *work)
 	}
 
 	/* Make sure we still have a pending probe req */
-	if (cw1200_queue_get_skb(queue,	priv->pending_frame_id,
+	if (ssw101b_queue_get_skb(queue,	priv->pending_frame_id,
 				 &frame.skb, &txpriv)) {
 		up(&priv->scan.lock);
 		mutex_unlock(&priv->conf_mutex);
@@ -401,8 +401,8 @@ void cw1200_probe_work(struct work_struct *work)
 	scan.max_tx_rate = wsm->max_tx_rate;
 	scan.band = (priv->channel->band == NL80211_BAND_5GHZ) ?
 		WSM_PHY_BAND_5G : WSM_PHY_BAND_2_4G;
-	if (priv->join_status == CW1200_JOIN_STATUS_STA ||
-	    priv->join_status == CW1200_JOIN_STATUS_IBSS) {
+	if (priv->join_status == SSW101B_JOIN_STATUS_STA ||
+	    priv->join_status == SSW101B_JOIN_STATUS_IBSS) {
 		scan.type = WSM_SCAN_TYPE_BACKGROUND;
 		scan.flags = WSM_SCAN_FLAG_FORCE_BACKGROUND;
 	}
@@ -419,7 +419,7 @@ void cw1200_probe_work(struct work_struct *work)
 		if (ssidie && ssidie[1] && ssidie[1] <= sizeof(ssids[0].ssid)) {
 			u8 *nextie = &ssidie[2 + ssidie[1]];
 			/* Remove SSID from the IE list. It has to be provided
-			 * as a separate argument in cw1200_scan_start call
+			 * as a separate argument in ssw101b_scan_start call
 			 */
 
 			/* Store SSID localy */
@@ -435,20 +435,20 @@ void cw1200_probe_work(struct work_struct *work)
 	}
 
 	/* FW bug: driver has to restart p2p-dev mode after scan */
-	if (priv->join_status == CW1200_JOIN_STATUS_MONITOR)
-		cw1200_disable_listening(priv);
+	if (priv->join_status == SSW101B_JOIN_STATUS_MONITOR)
+		ssw101b_disable_listening(priv);
 	ret = wsm_set_template_frame(priv, &frame);
 	priv->scan.direct_probe = 1;
 	if (!ret) {
 		wsm_flush_tx(priv);
-		ret = cw1200_scan_start(priv, &scan);
+		ret = ssw101b_scan_start(priv, &scan);
 	}
 	mutex_unlock(&priv->conf_mutex);
 
 	skb_push(frame.skb, txpriv->offset);
 	if (!ret)
 		IEEE80211_SKB_CB(frame.skb)->flags |= IEEE80211_TX_STAT_ACK;
-	BUG_ON(cw1200_queue_remove(queue, priv->pending_frame_id));
+	BUG_ON(ssw101b_queue_remove(queue, priv->pending_frame_id));
 
 	if (ret) {
 		priv->scan.direct_probe = 0;

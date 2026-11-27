@@ -6,20 +6,20 @@
  * Author: Dmitry Tarnyagin <dmitry.tarnyagin@lockless.no>
  */
 
-#ifndef CW1200_BH_H
-#define CW1200_BH_H
+#ifndef SSW101B_BH_H
+#define SSW101B_BH_H
 
-/* extern */ struct cw1200_common;
+/* extern */ struct ssw101b_common;
 
-int cw1200_register_bh(struct cw1200_common *priv);
-void cw1200_unregister_bh(struct cw1200_common *priv);
-void cw1200_irq_handler(struct cw1200_common *priv);
-void cw1200_bh_wakeup(struct cw1200_common *priv);
-int cw1200_bh_suspend(struct cw1200_common *priv);
-int cw1200_bh_resume(struct cw1200_common *priv);
+int ssw101b_register_bh(struct ssw101b_common *priv);
+void ssw101b_unregister_bh(struct ssw101b_common *priv);
+void ssw101b_irq_handler(struct ssw101b_common *priv);
+void ssw101b_bh_wakeup(struct ssw101b_common *priv);
+int ssw101b_bh_suspend(struct ssw101b_common *priv);
+int ssw101b_bh_resume(struct ssw101b_common *priv);
 /* Must be called from BH thread. */
-void cw1200_enable_powersave(struct cw1200_common *priv,
+void ssw101b_enable_powersave(struct ssw101b_common *priv,
 			     bool enable);
-int wsm_release_tx_buffer(struct cw1200_common *priv, int count);
+int wsm_release_tx_buffer(struct ssw101b_common *priv, int count);
 
-#endif /* CW1200_BH_H */
+#endif /* SSW101B_BH_H */
