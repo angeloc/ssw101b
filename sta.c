@@ -31,8 +31,7 @@ static int ssw101b_upload_null(struct ssw101b_common *priv);
 static int ssw101b_upload_qosnull(struct ssw101b_common *priv);
 static int ssw101b_start_ap(struct ssw101b_common *priv);
 static int ssw101b_update_beaconing(struct ssw101b_common *priv);
-static int ssw101b_enable_beaconing(struct ssw101b_common *priv,
-				    bool enable);
+static void ssw101b_stop_ap(struct ssw101b_common *priv);
 static void __ssw101b_sta_notify(struct ieee80211_hw *dev,
 				 struct ieee80211_vif *vif,
 				enum sta_notify_cmd notify_cmd,
@@ -1688,16 +1687,18 @@ void ssw101b_bss_info_changed(struct ieee80211_hw *dev,
 	     BSS_CHANGED_SSID |
 	     BSS_CHANGED_IBSS)) {
 		wiphy_dbg(priv->hw->wiphy, "BSS_CHANGED_BEACON\n");
-		priv->beacon_int = info->beacon_int;
-		ssw101b_update_beaconing(priv);
+		/* The firmware needs the beacon before it starts the BSS */
 		ssw101b_upload_beacon(priv);
+		ssw101b_update_beaconing(priv);
+		priv->beacon_int = info->beacon_int;
 	}
 
 	if (changed & BSS_CHANGED_BEACON_ENABLED) {
 		wiphy_dbg(priv->hw->wiphy, "BSS_CHANGED_BEACON_ENABLED (%d)\n", info->enable_beacon);
 
 		if (priv->enable_beacon != info->enable_beacon) {
-			ssw101b_enable_beaconing(priv, info->enable_beacon);
+			if (!info->enable_beacon)
+				ssw101b_stop_ap(priv);
 			priv->enable_beacon = info->enable_beacon;
 		}
 	}
@@ -2121,14 +2122,21 @@ static int ssw101b_upload_qosnull(struct ssw101b_common *priv)
 	return 0;
 }
 
-static int ssw101b_enable_beaconing(struct ssw101b_common *priv,
-				    bool enable)
+/* The firmware beacons from the start request on, and until a reset */
+static void ssw101b_stop_ap(struct ssw101b_common *priv)
 {
-	struct wsm_beacon_transmit transmit = {
-		.enable_beaconing = enable,
+	struct wsm_reset reset = {
+		.link_id = 0,
+		.reset_statistics = true,
 	};
 
-	return wsm_beacon_transmit(priv, &transmit);
+	if (priv->join_status != SSW101B_JOIN_STATUS_AP)
+		return;
+
+	wsm_lock_tx(priv);
+	wsm_reset(priv, &reset);
+	priv->join_status = SSW101B_JOIN_STATUS_PASSIVE;
+	wsm_unlock_tx(priv);
 }
 
 static int ssw101b_start_ap(struct ssw101b_common *priv)
@@ -2149,6 +2157,8 @@ static int ssw101b_start_ap(struct ssw101b_common *priv)
 		.probe_delay = 100,
 		.basic_rate_set = ssw101b_rate_mask_to_wsm(priv,
 				conf->basic_rates),
+		.channel_type =
+			cfg80211_get_chandef_type(&priv->hw->conf.chandef),
 	};
 	struct wsm_operational_mode mode = {
 		.power_mode = wsm_power_mode_quiescent,
@@ -2179,7 +2189,8 @@ static int ssw101b_start_ap(struct ssw101b_common *priv)
 		wsm_set_p2p_ps_modeinfo(priv, &priv->p2p_ps_modeinfo);
 	}
 	if (!ret) {
-		wsm_set_block_ack_policy(priv, 0, 0);
+		wsm_set_block_ack_policy(priv, priv->ba_tx_tid_mask,
+					 priv->ba_rx_tid_mask);
 		priv->join_status = SSW101B_JOIN_STATUS_AP;
 		ssw101b_update_filtering(priv);
 	}

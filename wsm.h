@@ -1241,17 +1241,6 @@ struct wsm_start {
 
 int wsm_start(struct ssw101b_common *priv, const struct wsm_start *arg);
 
-#define WSM_BEACON_TRANSMIT_REQ_ID 0x0018
-#define WSM_BEACON_TRANSMIT_RESP_ID 0x0418
-
-struct wsm_beacon_transmit {
-	/* 1: enable; 0: disable */
-	u8 enable_beaconing;
-};
-
-int wsm_beacon_transmit(struct ssw101b_common *priv,
-			const struct wsm_beacon_transmit *arg);
-
 struct wsm_suspend_resume {
 	/* See 3.52 */
 	/* Link ID */

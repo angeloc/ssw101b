@@ -633,8 +633,6 @@ nomem:
 
 /* ******************************************************************** */
 
-/* ******************************************************************** */
-
 int wsm_set_pm(struct ssw101b_common *priv, const struct wsm_set_pm *arg)
 {
 	int ret;
@@ -692,31 +690,6 @@ nomem:
 	wsm_cmd_unlock(priv);
 	return -ENOMEM;
 }
-
-/* ******************************************************************** */
-
-int wsm_beacon_transmit(struct ssw101b_common *priv,
-			const struct wsm_beacon_transmit *arg)
-{
-	int ret;
-	struct wsm_buf *buf = &priv->wsm_cmd_buf;
-
-	wsm_cmd_lock(priv);
-
-	WSM_PUT32(buf, arg->enable_beaconing ? 1 : 0);
-
-	ret = wsm_cmd_send(priv, buf, NULL,
-			   WSM_BEACON_TRANSMIT_REQ_ID, WSM_CMD_TIMEOUT);
-
-	wsm_cmd_unlock(priv);
-	return ret;
-
-nomem:
-	wsm_cmd_unlock(priv);
-	return -ENOMEM;
-}
-
-/* ******************************************************************** */
 
 /* ******************************************************************** */
 
@@ -1338,7 +1311,6 @@ int wsm_handle_rx(struct ssw101b_common *priv, u16 id,
 		case 0x0412: /* set_tx_queue_params */
 		case WSM_EDCA_PARAMS_RESP_ID:
 		case WSM_START_RESP_ID:
-		case WSM_BEACON_TRANSMIT_RESP_ID:
 		case 0x041B: /* update_ie */
 		case 0x041C: /* map_link */
 			WARN_ON(wsm_arg);
