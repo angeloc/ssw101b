@@ -1334,8 +1334,9 @@ void ssw101b_unjoin_work(struct work_struct *work)
 
 	ssw101b_do_unjoin(priv);
 
-	/* Tell the stack we're dead */
-	ieee80211_connection_loss(priv->vif);
+	/* Tell the stack we're dead, unless it is the one that left */
+	if (priv->vif && priv->vif->cfg.assoc)
+		ieee80211_connection_loss(priv->vif);
 
 	wsm_unlock_tx(priv);
 }
@@ -1789,7 +1790,6 @@ void ssw101b_bss_info_changed(struct ieee80211_hw *dev,
 
 		if (vif->cfg.assoc || vif->cfg.ibss_joined) {
 			struct ieee80211_sta *sta = NULL;
-			__le32 htprot = 0;
 
 			if (info->dtim_period)
 				priv->join_dtim_period = info->dtim_period;
@@ -1813,21 +1813,6 @@ void ssw101b_bss_info_changed(struct ieee80211_hw *dev,
 			}
 			rcu_read_unlock();
 
-			/* Non Greenfield stations present */
-			if (priv->ht_info.operation_mode &
-			    IEEE80211_HT_OP_MODE_NON_GF_STA_PRSNT)
-				htprot |= cpu_to_le32(WSM_NON_GREENFIELD_STA_PRESENT);
-
-			/* Set HT protection method */
-			htprot |= cpu_to_le32((priv->ht_info.operation_mode & IEEE80211_HT_OP_MODE_PROTECTION) << 2);
-
-			/* TODO:
-			 * STBC_param.dual_cts
-			 *  STBC_param.LSIG_TXOP_FILL
-			 */
-
-			wsm_write_mib(priv, WSM_MIB_ID_SET_HT_PROTECTION,
-				      &htprot, sizeof(htprot));
 
 			priv->association_mode.greenfield =
 				ssw101b_ht_greenfield(&priv->ht_info);
@@ -1871,6 +1856,10 @@ void ssw101b_bss_info_changed(struct ieee80211_hw *dev,
 				wsm_set_bss_params(priv, &priv->bss_params);
 				priv->setbssparams_done = true;
 				ssw101b_set_beacon_wakeup_period_work(&priv->set_beacon_wakeup_period_work);
+				/* Now the device may open block ack sessions */
+				wsm_set_block_ack_policy(priv,
+							 priv->ba_tx_tid_mask,
+							 priv->ba_rx_tid_mask);
 				ssw101b_set_pm(priv, &priv->powersave_mode);
 			}
 			if (priv->vif->p2p) {
