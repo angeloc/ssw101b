@@ -246,7 +246,6 @@ void ssw101b_remove_interface(struct ieee80211_hw *dev,
 	struct wsm_reset reset = {
 		.reset_statistics = true,
 	};
-	int i;
 
 	mutex_lock(&priv->conf_mutex);
 	switch (priv->join_status) {
@@ -258,13 +257,8 @@ void ssw101b_remove_interface(struct ieee80211_hw *dev,
 			wsm_unlock_tx(priv);
 		break;
 	case SSW101B_JOIN_STATUS_AP:
-		for (i = 0; priv->link_id_map; ++i) {
-			if (priv->link_id_map & BIT(i)) {
-				reset.link_id = i;
-				wsm_reset(priv, &reset);
-				priv->link_id_map &= ~BIT(i);
-			}
-		}
+		/* The reset below drops every link */
+		priv->link_id_map = 0;
 		memset(priv->link_id_db, 0, sizeof(priv->link_id_db));
 		priv->sta_asleep_mask = 0;
 		priv->enable_beacon = false;

@@ -1003,8 +1003,8 @@ void ssw101b_link_id_gc_work(struct work_struct *work)
 {
 	struct ssw101b_common *priv =
 		container_of(work, struct ssw101b_common, link_id_gc_work.work);
-	struct wsm_reset reset = {
-		.reset_statistics = false,
+	struct wsm_map_link unmap_link = {
+		.unmap = 1,
 	};
 	struct wsm_map_link map_link = {
 		.link_id = 0,
@@ -1039,8 +1039,10 @@ void ssw101b_link_id_gc_work(struct work_struct *work)
 			       ETH_ALEN);
 			spin_unlock_bh(&priv->ps_state_lock);
 			if (need_reset) {
-				reset.link_id = i + 1;
-				wsm_reset(priv, &reset);
+				unmap_link.link_id = i + 1;
+				memcpy(unmap_link.mac_addr,
+				       priv->link_id_db[i].mac, ETH_ALEN);
+				wsm_map_link(priv, &unmap_link);
 			}
 			map_link.link_id = i + 1;
 			wsm_map_link(priv, &map_link);
@@ -1056,9 +1058,11 @@ void ssw101b_link_id_gc_work(struct work_struct *work)
 				priv->sta_asleep_mask &= ~mask;
 				priv->pspoll_mask &= ~mask;
 				eth_zero_addr(map_link.mac_addr);
+				unmap_link.link_id = i + 1;
+				memcpy(unmap_link.mac_addr,
+				       priv->link_id_db[i].mac, ETH_ALEN);
 				spin_unlock_bh(&priv->ps_state_lock);
-				reset.link_id = i + 1;
-				wsm_reset(priv, &reset);
+				wsm_map_link(priv, &unmap_link);
 				spin_lock_bh(&priv->ps_state_lock);
 			} else {
 				next_gc = min_t(unsigned long, next_gc, ttl);
@@ -1071,9 +1075,11 @@ void ssw101b_link_id_gc_work(struct work_struct *work)
 			priv->link_id_db[i].status =
 					priv->link_id_db[i].prev_status;
 			priv->link_id_db[i].timestamp = now;
-			reset.link_id = i + 1;
+			unmap_link.link_id = i + 1;
+			memcpy(unmap_link.mac_addr, priv->link_id_db[i].mac,
+			       ETH_ALEN);
 			spin_unlock_bh(&priv->ps_state_lock);
-			wsm_reset(priv, &reset);
+			wsm_map_link(priv, &unmap_link);
 			if (status == SSW101B_LINK_RESET_REMAP) {
 				memcpy(map_link.mac_addr,
 				       priv->link_id_db[i].mac,
@@ -1088,7 +1094,7 @@ void ssw101b_link_id_gc_work(struct work_struct *work)
 		if (need_reset) {
 			skb_queue_purge(&priv->link_id_db[i].rx_queue);
 			wiphy_dbg(priv->hw->wiphy, "[AP] STA removed, link_id: %d\n",
-				  reset.link_id);
+				  unmap_link.link_id);
 		}
 	}
 	spin_unlock_bh(&priv->ps_state_lock);

@@ -199,7 +199,7 @@ int wsm_reset(struct ssw101b_common *priv, const struct wsm_reset *arg)
 {
 	int ret;
 	struct wsm_buf *buf = &priv->wsm_cmd_buf;
-	u16 cmd = WSM_RESET_REQ_ID | WSM_TX_LINK_ID(arg->link_id);
+	u16 cmd = WSM_RESET_REQ_ID;
 
 	wsm_cmd_lock(priv);
 
