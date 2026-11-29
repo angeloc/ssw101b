@@ -25,7 +25,7 @@ The driver is under the GNU General Public License version 2 only, see `COPYING`
 
 ## Status
 
-Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 9398.
+Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 17781.
 
 | Feature                                   | Status                                        |
 |-------------------------------------------|-----------------------------------------------|
@@ -36,7 +36,7 @@ Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 
 | Station, open network, WEP, TKIP          | code from cw1200, not tested                  |
 | 802.11n, 20 MHz, MCS 0-7                  | works, about 30 Mbit/s of TCP each way        |
 | 40 MHz channels, short guard interval     | not advertised                                |
-| Power save                                | asked for, the firmware never dozes           |
+| Power save                                | works, the firmware dozes when idle           |
 | Access point, WPA2-PSK                    | works with hostapd, one client tested         |
 | Ad-hoc, mesh, P2P                         | code from cw1200 adapted blind, never run     |
 | System suspend and resume, wake on WLAN   | see "Suspend and resume" below                |
@@ -75,8 +75,8 @@ there and enable `CONFIG_SSW101B`.
 ## Firmware
 
 The driver asks for `ssw101b/ssw101b-usb.bin`. Copy `firmware/ssw101b-usb.bin` to
-`/lib/firmware/ssw101b/`. The file comes from the vendor driver; `firmware/README.md` says how it
-was made, what is in it and under which terms it is here.
+`/lib/firmware/ssw101b/`. The file comes from a tree of the AltoBeam driver; `firmware/README.md`
+says where it was taken, what is in it and under which terms it is here.
 
 ## How it works
 
@@ -94,14 +94,11 @@ frames mac80211 wants the status of.
 
 ## Known limitations
 
-- Power save changes nothing on air. The driver asks for it as the vendor driver does and the
-  firmware agrees, but it reports the active mode and answers a ping within 3 ms at any time.
-  The vendor driver behaves the same on this chip.
 - The transmit rate `iw` shows is the one of the last confirmed frame, usually a low one, not
   the rate of the data frames, which the driver does not know.
 - A request the firmware does not answer stops the device until the module is loaded again.
   There is no recovery.
 - Unloading the module while connected logs "Connection to AP 00:00:00:00:00:00 lost".
-- Only the firmware named above was tried.
+- Only firmware versions 17781 and 9398 were tried. Version 9398 never dozes in power save.
 - `checkpatch.pl --strict` still reports the camel case names of the firmware fields in `wsm.h`,
   the `BUG_ON()` calls and the flow control macros inherited from cw1200.
