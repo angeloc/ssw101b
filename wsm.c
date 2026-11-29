@@ -5,6 +5,10 @@
  *
  * Copyright (c) 2010, ST-Ericsson
  * Author: Dmitry Tarnyagin <dmitry.tarnyagin@lockless.no>
+ *
+ * The differences of the SSW101B protocol come from the sigmastar APOLLO
+ * driver, which is
+ * Copyright (c) 2016, sigmastar
  */
 
 #include <linux/skbuff.h>

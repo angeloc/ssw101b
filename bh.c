@@ -12,6 +12,10 @@
  *
  * USB transport for the SigmaStar SSW101B:
  * Copyright (c) 2026 Angelo Compagnucci <angelo.compagnucci@gmail.com>
+ *
+ * The framing of the SSW101B messages comes from the sigmastar APOLLO
+ * driver, which is
+ * Copyright (c) 2016, sigmastar
  */
 
 #include <linux/module.h>

@@ -4,6 +4,10 @@
  *
  * Copyright (c) 2026 Angelo Compagnucci <angelo.compagnucci@gmail.com>
  *
+ * The download sequence and the registers come from the sigmastar APOLLO
+ * driver, which is
+ * Copyright (c) 2016, sigmastar
+ *
  * The firmware runs from RAM. The CPU of the chip is held in reset while
  * the code and the data are written to their memories through the control
  * endpoint, then it is released and the firmware announces itself with a

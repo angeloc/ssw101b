@@ -8,6 +8,10 @@
  * Based on CW1200 UMAC WSM API, which is
  * Copyright (C) ST-Ericsson SA 2010
  * Author: Stewart Mathers <stewart.mathers@stericsson.com>
+ *
+ * The differences of the SSW101B protocol come from the sigmastar APOLLO
+ * driver, which is
+ * Copyright (c) 2016, sigmastar
  */
 
 #ifndef SSW101B_WSM_H_INCLUDED
