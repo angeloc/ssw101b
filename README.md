@@ -22,7 +22,8 @@ Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 
 | 802.11n, 20 MHz, MCS 0-7                  | works, about 30 Mbit/s of TCP in each direction |
 | 40 MHz channels, short guard interval     | not advertised                                |
 | Power save                                | code from cw1200, not tested on purpose       |
-| Access point, ad-hoc, mesh, P2P           | code from cw1200 adapted blind, never run     |
+| Access point, WPA2-PSK                    | works with hostapd, one client tested         |
+| Ad-hoc, mesh, P2P                         | code from cw1200 adapted blind, never run     |
 | System suspend and resume, wake on WLAN   | not supported                                 |
 | Monitor mode                              | not supported                                 |
 
