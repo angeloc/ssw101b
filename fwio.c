@@ -24,10 +24,11 @@
 
 #define SSW101B_FW_MAGIC		0x34353677
 
+/* The sizes are the ones the AltoBeam driver gives for the two memories */
 #define SSW101B_FW_CODE_ADDR		0x00010000
-#define SSW101B_FW_CODE_MAX_SIZE	(128 * 1024)
+#define SSW101B_FW_CODE_MAX_SIZE	(160 * 1024)
 #define SSW101B_FW_DATA_ADDR		0x00800000
-#define SSW101B_FW_DATA_MAX_SIZE	(32 * 1024)
+#define SSW101B_FW_DATA_MAX_SIZE	(48 * 1024)
 
 #define SSW101B_FW_BLOCK_SIZE		64
 
