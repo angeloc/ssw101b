@@ -18,6 +18,8 @@ reading the vendor driver (`sigmastar-ssw101b-driver`, GPL-2.0, Copyright (c) 20
 itself derived from `cw1200`) and were checked against USB traces of that driver on the same
 board.
 
+The driver is under the GNU General Public License version 2 only, see `COPYING`.
+
 ## Status
 
 Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 9398.
