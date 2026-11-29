@@ -14,11 +14,12 @@ this firmware. It uses the mac80211 of the kernel and targets Linux 7.2 only.
 
 It is not a clean-room implementation. The differences of the protocol, the firmware download
 sequence, the register addresses and a few constants, timeouts and workarounds were taken from
-reading the vendor driver and were checked against USB traces of that driver on the same board.
+reading the AltoBeam driver for the ATBM60xx chips (GPL-2.0, Copyright (c) 2016 altobeam, itself
+derived from `cw1200`) and were checked against USB traces of that driver on the same board.
 
-The vendor driver is the AltoBeam driver for the ATBM60xx chips (GPL-2.0, Copyright (c) 2016
-altobeam, itself derived from `cw1200`), read in the release SigmaStar made of it for the SSW101B
-(`sigmastar-ssw101b-driver`), where the same files carry the name of SigmaStar.
+The AltoBeam driver was read in the release SigmaStar made of it for the SSW101B
+(`sigmastar-ssw101b-driver`), where the same files carry the name of SigmaStar. The rest of this
+file calls that release the vendor driver.
 
 The driver is under the GNU General Public License version 2 only, see `COPYING`.
 
