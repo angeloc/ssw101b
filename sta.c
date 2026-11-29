@@ -333,29 +333,6 @@ int ssw101b_config(struct ieee80211_hw *dev, int radio_idx, u32 changed)
 	if (changed & IEEE80211_CONF_CHANGE_CHANNEL)
 		priv->channel = conf->chandef.chan;
 
-	if (changed & IEEE80211_CONF_CHANGE_PS) {
-		if (!(conf->flags & IEEE80211_CONF_PS))
-			priv->powersave_mode.mode = WSM_PSM_ACTIVE;
-		else if (conf->dynamic_ps_timeout <= 0)
-			priv->powersave_mode.mode = WSM_PSM_PS;
-		else
-			priv->powersave_mode.mode = WSM_PSM_FAST_PS;
-
-		/* Firmware requires that value for this 1-byte field must
-		 * be specified in units of 500us. Values above the 128ms
-		 * threshold are not supported.
-		 */
-		if (conf->dynamic_ps_timeout >= 0x80)
-			priv->powersave_mode.fast_psm_idle_period = 0xFF;
-		else
-			priv->powersave_mode.fast_psm_idle_period =
-					conf->dynamic_ps_timeout << 1;
-
-		if (priv->join_status == SSW101B_JOIN_STATUS_STA &&
-		    priv->bss_params.aid)
-			ssw101b_set_pm(priv, &priv->powersave_mode);
-	}
-
 	if (changed & IEEE80211_CONF_CHANGE_MONITOR) {
 		/* TBD: It looks like it's transparent
 		 * there's a monitor interface present -- use this
@@ -1653,6 +1630,23 @@ void ssw101b_bss_info_changed(struct ieee80211_hw *dev,
 
 	/* TODO: BSS_CHANGED_QOS */
 	/* TODO: BSS_CHANGED_TXPOWER */
+
+	if (changed & BSS_CHANGED_PS) {
+		/* The firmware leaves the doze state on its own when there is
+		 * traffic and goes back to it after the idle period, which is
+		 * in units of 500 us.
+		 */
+		priv->powersave_mode.mode = vif->cfg.ps ? WSM_PSM_FAST_PS :
+							  WSM_PSM_ACTIVE;
+		priv->powersave_mode.fast_psm_idle_period =
+				SSW101B_PS_IDLE_PERIOD_MS * 2;
+		wiphy_dbg(priv->hw->wiphy, "[STA] Power save: %s\n",
+			  vif->cfg.ps ? "on" : "off");
+
+		if (priv->join_status == SSW101B_JOIN_STATUS_STA &&
+		    priv->bss_params.aid && priv->setbssparams_done)
+			ssw101b_set_pm(priv, &priv->powersave_mode);
+	}
 
 	if (changed & BSS_CHANGED_ARP_FILTER) {
 		struct wsm_mib_arp_ipv4_filter filter = {0};

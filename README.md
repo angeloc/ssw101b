@@ -21,7 +21,7 @@ Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 
 | Station, open network, WEP, TKIP          | code from cw1200, not tested                  |
 | 802.11n, 20 MHz, MCS 0-7                  | works, about 30 Mbit/s of TCP in each direction |
 | 40 MHz channels, short guard interval     | not advertised                                |
-| Power save                                | code from cw1200, not tested on purpose       |
+| Power save                                | request accepted, the firmware never dozes    |
 | Access point, WPA2-PSK                    | works with hostapd, one client tested         |
 | Ad-hoc, mesh, P2P                         | code from cw1200 adapted blind, never run     |
 | System suspend and resume, wake on WLAN   | not supported                                 |
@@ -61,6 +61,9 @@ frames mac80211 wants the status of.
 
 ## Known limitations
 
+- Power save changes nothing on air. The driver asks for it as the vendor driver does and the
+  firmware agrees, but it reports the active mode and answers a ping within 3 ms at any time.
+  The vendor driver behaves the same on this chip.
 - The transmit rate `iw` shows is the one of the last confirmed frame, usually a low one, not
   the rate of the data frames, which the driver does not know.
 - A request the firmware does not answer stops the device until the module is loaded again.

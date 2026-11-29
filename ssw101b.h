@@ -41,6 +41,9 @@ struct task_struct;
 
 #define SSW101B_BLOCK_ACK_CNT		(30)
 #define SSW101B_BLOCK_ACK_THLD		(800)
+
+/* Time without traffic before the firmware dozes again */
+#define SSW101B_PS_IDLE_PERIOD_MS	(100)
 #define SSW101B_BLOCK_ACK_HIST		(3)
 #define SSW101B_BLOCK_ACK_INTERVAL	(1 * HZ / SSW101B_BLOCK_ACK_HIST)
 

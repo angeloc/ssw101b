@@ -912,7 +912,9 @@ underflow:
 static int wsm_set_pm_indication(struct ssw101b_common *priv,
 				 struct wsm_buf *buf)
 {
-	/* TODO:  Check buf (struct wsm_set_pm_complete) for validity */
+	wiphy_dbg(priv->hw->wiphy, "[WSM] Power mode now 0x%.2x\n",
+		  buf->data < buf->end ? *buf->data : 0xff);
+
 	if (priv->ps_mode_switch_in_progress) {
 		priv->ps_mode_switch_in_progress = 0;
 		wake_up(&priv->ps_mode_switch_done);
