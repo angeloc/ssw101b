@@ -4,9 +4,19 @@ Linux driver for the SigmaStar SSW101B USB Wi-Fi chip (USB ID `1b20:8888`), the 
 802.11b/g/n chip found on SigmaStar SSD20x boards such as the Industio Purple Pi R1.
 
 The chip is an AltoBeam ATBM60xx-family design and its firmware speaks a later dialect of the
-protocol of the ST-Ericsson CW1200. This driver is the mainline `cw1200` driver of Linux 7.2 with
-the SDIO and SPI buses replaced by a USB transport and the protocol adapted to this firmware. It
-uses the mac80211 of the kernel. It targets Linux 7.2 only.
+protocol of the ST-Ericsson CW1200.
+
+## Where the code comes from
+
+This driver is a derivative of the mainline `cw1200` driver of Linux 7.2 (GPL-2.0). The SDIO and
+SPI buses are replaced by a USB transport, written for this driver, and the protocol is adapted to
+this firmware. It uses the mac80211 of the kernel and targets Linux 7.2 only.
+
+It is not a clean-room implementation. The differences of the protocol, the firmware download
+sequence, the register addresses and a few constants, timeouts and workarounds were taken from
+reading the vendor driver (`sigmastar-ssw101b-driver`, GPL-2.0, Copyright (c) 2016 sigmastar,
+itself derived from `cw1200`) and were checked against USB traces of that driver on the same
+board.
 
 ## Status
 
@@ -19,9 +29,9 @@ Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 
 | Scan                                      | works                                         |
 | Station, WPA2-PSK with hardware CCMP      | works                                         |
 | Station, open network, WEP, TKIP          | code from cw1200, not tested                  |
-| 802.11n, 20 MHz, MCS 0-7                  | works, about 30 Mbit/s of TCP in each direction |
+| 802.11n, 20 MHz, MCS 0-7                  | works, about 30 Mbit/s of TCP each way        |
 | 40 MHz channels, short guard interval     | not advertised                                |
-| Power save                                | request accepted, the firmware never dozes    |
+| Power save                                | asked for, the firmware never dozes           |
 | Access point, WPA2-PSK                    | works with hostapd, one client tested         |
 | Ad-hoc, mesh, P2P                         | code from cw1200 adapted blind, never run     |
 | System suspend and resume, wake on WLAN   | see "Suspend and resume" below                |
