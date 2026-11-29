@@ -24,8 +24,26 @@ Tested on a Purple Pi R1 (SSD202D, ARMv7) with Linux 7.2.0 and firmware version 
 | Power save                                | request accepted, the firmware never dozes    |
 | Access point, WPA2-PSK                    | works with hostapd, one client tested         |
 | Ad-hoc, mesh, P2P                         | code from cw1200 adapted blind, never run     |
-| System suspend and resume, wake on WLAN   | not supported                                 |
+| System suspend and resume, wake on WLAN   | see "Suspend and resume" below                |
 | Monitor mode                              | not supported                                 |
+
+## Suspend and resume
+
+The driver stops its transfers when the system goes to sleep and leaves the firmware running.
+mac80211 leaves the network before that, so the station joins again after the wake up. There is
+no wake on WLAN.
+
+What was tried, on the Purple Pi R1 with the station connected:
+
+- Suspend to idle (`freeze`), woken by an RTC alarm: works. The host controller of the board
+  drops the chip on resume, so the kernel finds it again and the driver starts from scratch:
+  `wlan0` goes away and comes back, and `wpa_supplicant` connects again after about 10 seconds.
+- mac80211 logs a warning on each resume ("Hardware became unavailable upon resume"), because it
+  tries to restart the device before the kernel notices that it is gone.
+- The paths for a host that keeps the device (plain resume, and resume after a reset with a new
+  firmware download) are written but never ran, since this board never takes them.
+- Suspend to RAM (`mem`) is not a resume on this board with this kernel: the system comes back
+  through a reset and boots again.
 
 ## Build
 

@@ -263,6 +263,8 @@ struct ssw101b_sta_priv {
 int ssw101b_core_probe(struct ssw101b_usb *usb, struct device *pdev,
 		       struct ssw101b_common **pself);
 void ssw101b_core_release(struct ssw101b_common *self, bool unplugged);
+int ssw101b_core_suspend(struct ssw101b_common *priv);
+int ssw101b_core_resume(struct ssw101b_common *priv, bool reset);
 
 static inline int ssw101b_is_ht(const struct ssw101b_ht_info *ht_info)
 {

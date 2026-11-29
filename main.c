@@ -370,6 +370,7 @@ err_stop:
 err_bh:
 	ssw101b_unregister_bh(priv);
 	ssw101b_usb_stop(priv);
+	priv->bh_error = 1;
 	return err;
 }
 
@@ -377,11 +378,18 @@ err_bh:
 static void ssw101b_core_stop_device(struct ssw101b_common *priv,
 				     bool unplugged)
 {
+	/* Already done when a restart failed */
+	if (!priv->bh_workqueue)
+		return;
+
 	timer_delete_sync(&priv->mcast_timeout);
 	ssw101b_unregister_bh(priv);
 	if (!unplugged)
 		ssw101b_stop_firmware(priv);
 	ssw101b_usb_stop(priv);
+
+	/* Fail the requests of mac80211 instead of waiting */
+	priv->bh_error = 1;
 }
 
 int ssw101b_core_probe(struct ssw101b_usb *usb, struct device *pdev,
@@ -439,4 +447,30 @@ void ssw101b_core_release(struct ssw101b_common *priv, bool unplugged)
 	ssw101b_core_stop_device(priv, unplugged);
 
 	ssw101b_free_common(priv->hw);
+}
+
+/* mac80211 has stopped the device by now. The firmware keeps running while
+ * the system sleeps, as with the vendor driver: a chip with its CPU in reset
+ * does not enumerate again on a host that drops the port.
+ */
+int ssw101b_core_suspend(struct ssw101b_common *priv)
+{
+	ssw101b_usb_stop(priv);
+	return 0;
+}
+
+/* @reset: the device went through a reset and lost its firmware */
+int ssw101b_core_resume(struct ssw101b_common *priv, bool reset)
+{
+	int err;
+
+	if (!reset)
+		return ssw101b_usb_rx_start(priv);
+
+	ssw101b_core_stop_device(priv, false);
+	err = ssw101b_core_start_device(priv);
+	if (err)
+		dev_err(priv->pdev, "cannot restart the device: %d\n", err);
+
+	return err;
 }

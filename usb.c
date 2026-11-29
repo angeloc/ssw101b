@@ -281,8 +281,16 @@ void ssw101b_usb_stop(struct ssw101b_common *priv)
 {
 	struct ssw101b_usb *usb = priv->usb;
 
+	unsigned long flags;
+
 	usb_kill_anchored_urbs(&usb->tx_anchor);
 	usb_kill_anchored_urbs(&usb->rx_anchor);
+
+	/* Nobody collects the finished transfers any more */
+	spin_lock_irqsave(&usb->tx_lock, flags);
+	list_splice_tail_init(&usb->tx_done, &usb->tx_free);
+	spin_unlock_irqrestore(&usb->tx_lock, flags);
+	usb->rx_errors = 0;
 }
 
 static void ssw101b_usb_free_urbs(struct ssw101b_usb *usb)
@@ -393,6 +401,28 @@ static void ssw101b_usb_disconnect(struct usb_interface *intf)
 	ssw101b_usb_free_urbs(usb);
 }
 
+static int ssw101b_usb_suspend(struct usb_interface *intf,
+			       pm_message_t message)
+{
+	struct ssw101b_usb *usb = usb_get_intfdata(intf);
+
+	return ssw101b_core_suspend(usb->core);
+}
+
+static int ssw101b_usb_resume(struct usb_interface *intf)
+{
+	struct ssw101b_usb *usb = usb_get_intfdata(intf);
+
+	return ssw101b_core_resume(usb->core, false);
+}
+
+static int ssw101b_usb_reset_resume(struct usb_interface *intf)
+{
+	struct ssw101b_usb *usb = usb_get_intfdata(intf);
+
+	return ssw101b_core_resume(usb->core, true);
+}
+
 static const struct usb_device_id ssw101b_usb_ids[] = {
 	{ USB_DEVICE(0x1b20, 0x8888) },
 	{ }
@@ -403,6 +433,9 @@ static struct usb_driver ssw101b_usb_driver = {
 	.name		= "ssw101b",
 	.probe		= ssw101b_usb_probe,
 	.disconnect	= ssw101b_usb_disconnect,
+	.suspend	= pm_ptr(ssw101b_usb_suspend),
+	.resume		= pm_ptr(ssw101b_usb_resume),
+	.reset_resume	= pm_ptr(ssw101b_usb_reset_resume),
 	.id_table	= ssw101b_usb_ids,
 	/* The device is told to leave the network when the driver goes */
 	.soft_unbind	= 1,
