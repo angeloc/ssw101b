@@ -640,7 +640,7 @@ struct wsm_hdr_tx {
 
 #define WSM_CMD_LAST_CHANCE_TIMEOUT (HZ * 3 / 2)
 
-/* The firmware does not answer this one, see ssw101b_core_probe() */
+/* The firmware does not answer this one, see ssw101b_core_start_device() */
 #define WSM_FIRMWARE_CHECK_ID 0x0002
 
 /* ******************************************************************** */

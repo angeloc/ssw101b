@@ -324,13 +324,69 @@ static void ssw101b_read_mac_address(struct ssw101b_common *priv)
 	SET_IEEE80211_PERM_ADDR(priv->hw, addr);
 }
 
-int ssw101b_core_probe(struct ssw101b_usb *usb, struct device *pdev,
-		       struct ssw101b_common **core)
+/* Load the firmware, wait until it runs and give it its first settings */
+static int ssw101b_core_start_device(struct ssw101b_common *priv)
 {
 	struct wsm_operational_mode mode = {
 		.power_mode = wsm_power_mode_quiescent,
 		.disable_more_flag_usage = true,
 	};
+	int err;
+
+	priv->firmware_ready = 0;
+	priv->wsm_rx_seq = 0;
+	priv->wsm_tx_seq = 0;
+	priv->usb_tx_seq = 0;
+	memset(&priv->firmware_ps_mode, 0, sizeof(priv->firmware_ps_mode));
+
+	err = ssw101b_register_bh(priv);
+	if (err)
+		return err;
+
+	err = ssw101b_load_firmware(priv);
+	if (err)
+		goto err_bh;
+
+	if (wait_event_timeout(priv->wsm_startup_done, priv->firmware_ready,
+			       3 * HZ) <= 0) {
+		dev_err(priv->pdev, "the firmware did not start\n");
+		err = -ETIMEDOUT;
+		goto err_stop;
+	}
+
+	err = wsm_firmware_check(priv);
+	if (err)
+		goto err_stop;
+
+	/* Set low-power mode. */
+	err = wsm_set_operational_mode(priv, &mode);
+	if (err)
+		goto err_stop;
+
+	return 0;
+
+err_stop:
+	ssw101b_stop_firmware(priv);
+err_bh:
+	ssw101b_unregister_bh(priv);
+	ssw101b_usb_stop(priv);
+	return err;
+}
+
+/* Stop the CPU of the chip, unless the device is gone, and the transfers */
+static void ssw101b_core_stop_device(struct ssw101b_common *priv,
+				     bool unplugged)
+{
+	timer_delete_sync(&priv->mcast_timeout);
+	ssw101b_unregister_bh(priv);
+	if (!unplugged)
+		ssw101b_stop_firmware(priv);
+	ssw101b_usb_stop(priv);
+}
+
+int ssw101b_core_probe(struct ssw101b_usb *usb, struct device *pdev,
+		       struct ssw101b_common **core)
+{
 	struct ssw101b_common *priv;
 	struct ieee80211_hw *dev;
 	int err;
@@ -347,29 +403,9 @@ int ssw101b_core_probe(struct ssw101b_usb *usb, struct device *pdev,
 	/* Pass struct ssw101b_common back up */
 	*core = priv;
 
-	err = ssw101b_register_bh(priv);
+	err = ssw101b_core_start_device(priv);
 	if (err)
 		goto err_free;
-
-	err = ssw101b_load_firmware(priv);
-	if (err)
-		goto err_bh;
-
-	if (wait_event_timeout(priv->wsm_startup_done, priv->firmware_ready,
-			       3 * HZ) <= 0) {
-		dev_err(pdev, "the firmware did not start\n");
-		err = -ETIMEDOUT;
-		goto err_stop;
-	}
-
-	err = wsm_firmware_check(priv);
-	if (err)
-		goto err_stop;
-
-	/* Set low-power mode. */
-	err = wsm_set_operational_mode(priv, &mode);
-	if (err)
-		goto err_stop;
 
 	ssw101b_read_mac_address(priv);
 
@@ -384,10 +420,7 @@ int ssw101b_core_probe(struct ssw101b_usb *usb, struct device *pdev,
 	return 0;
 
 err_stop:
-	ssw101b_stop_firmware(priv);
-err_bh:
-	ssw101b_unregister_bh(priv);
-	ssw101b_usb_stop(priv);
+	ssw101b_core_stop_device(priv, false);
 err_free:
 	ssw101b_free_common(dev);
 	*core = NULL;
@@ -403,11 +436,7 @@ void ssw101b_core_release(struct ssw101b_common *priv, bool unplugged)
 	ssw101b_debug_release(priv);
 	ieee80211_unregister_hw(priv->hw);
 
-	timer_delete_sync(&priv->mcast_timeout);
-	ssw101b_unregister_bh(priv);
-	if (!unplugged)
-		ssw101b_stop_firmware(priv);
-	ssw101b_usb_stop(priv);
+	ssw101b_core_stop_device(priv, unplugged);
 
 	ssw101b_free_common(priv->hw);
 }
